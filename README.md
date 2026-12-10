@@ -81,6 +81,7 @@ supabase/
 ├── wstrzymane_inwestycje.sql ← flaga projekty.wstrzymana
 ├── kartoteka_sync.sql        ← raporty.zaktualizowano, sync_wydania, kartoteka_eksport()
 ├── asystent_ai.sql           ← analizy_portfela, ai_uzycie, reset dziennej analizy (asystent AI)
+├── wplywy.sql                ← moduł Wpływy od kontrahentów, role Księgowość / oczekuje (patrz niżej)
 └── functions/
     ├── przypomnienia-raporty/ ← cykliczne przypomnienia mailowe do PM i adminów
     ├── kartoteka-sync/        ← eksport bazy mailem do Kartoteki (README w katalogu)
@@ -92,6 +93,70 @@ samych sekretów `M365_USER` / `M365_PASS`, ustawianych w Supabase → Edge Func
 Wyjątek: `kartoteka-sync` ma własne sekrety `KARTOTEKA_SYNC_M365_USER` / `KARTOTEKA_SYNC_M365_PASS`.
 Skrzynki nadawcze: `przypomnienia-raporty` — **`tech@abyard.pl`** (od 10.2026),
 `kartoteka-sync` — **`ddziedzic@abyard.pl`**.
+
+---
+
+## Role użytkowników
+
+| Rola (`uzytkownicy.rola`) | Dostęp |
+|---|---|
+| `admin` | wszystko, w tym panel admina i nadawanie ról |
+| `pm` | raporty swoich inwestycji, archiwum, Harmonogram finansowy, Wpływy: podgląd wszystkiego, prognozy wpływów tylko na swoich kontraktach (do zapłaty) |
+| `ksiegowosc` | **wyłącznie** moduł Wpływy od kontrahentów: kontrakty, FV, wpływy, historia zmian; brak raportów i archiwum |
+| `oczekuje` | nowe konto — po zalogowaniu ekran „Oczekiwanie na nadanie uprawnień”, w bazie nie widzi żadnych danych |
+
+Każde nowe konto dostaje rolę `oczekuje` (wymusza to trigger w bazie, niezależnie od tego, co wyśle
+klient). Rolę nadaje admin w panelu admina. Zmiany roli przez nie-admina blokuje trigger
+`uzytkownicy_straznik_roli`.
+
+## Słownik pojęć: przerób, harmonogram finansowy, wpływy
+
+| Pojęcie | Znaczenie | Gdzie | Kto wprowadza |
+|---|---|---|---|
+| **Przerób** | wartość umowy × % zaawansowania prac | raport PM | PM |
+| **Harmonogram finansowy** | wartość robót rozłożona w czasie wg harmonogramu budowy (dawniej „Cashflow”) — **to nie są pieniądze od klienta** | raport PM, zakładka Harmonogram finansowy | PM |
+| **Prognoza wpływu** | spodziewana data i kwota zapłaty klienta za transzę / FV | Wpływy od kontrahentów | PM |
+| **Należność** | FV wystawiona, niezapłacona (w terminie / przeterminowana) | Wpływy od kontrahentów | Księgowość |
+| **Wpływ** | faktycznie zaksięgowana zapłata klienta | Wpływy od kontrahentów | Księgowość |
+
+W macierzy tygodniowej każda pozycja trafia do jednej kategorii: wpływ (jeśli zapłacona) → należność
+(jeśli jest FV: termin płatności, kwota brutto) → prognoza wpływu (prognoza netto × (1 + VAT)).
+Tygodnie liczone wg ISO 8601 (poniedziałek–niedziela), więc numery mogą różnić się o 1 od
+`TYDZIEŃ.NUM(…;1)` ze starego pliku Excel.
+
+### Wdrożenie `supabase/wplywy.sql`
+
+Przed uruchomieniem sprawdź w SQL Editor stan bazy (bazowe DDL tabel `uzytkownicy`, `projekty`,
+`przypisania`, `raporty` nie jest w repo):
+
+```sql
+select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.uzytkownicy'::regclass;
+select tablename, policyname, permissive, cmd, qual from pg_policies where schemaname = 'public' order by 1, 2;
+select tgname from pg_trigger where tgrelid = 'public.uzytkownicy'::regclass and not tgisinternal;
+```
+
+Skrypt:
+- zastępuje CHECK na `uzytkownicy.rola` wersją z `ksiegowosc` i `oczekuje`, ustawia domyślną rolę `oczekuje`;
+- tworzy tabele `wplywy_kontrakty`, `wplywy_pozycje`, `wplywy_historia` z RLS, strażnikiem pól FV/wpływu i audytem;
+- dokłada polityki `AS RESTRICTIVE` na `raporty`, `udostepnienia`, `projekty`, `przypisania` (Księgowość i konta
+  oczekujące bez dostępu do raportów). Publiczne linki do raportów działają dalej — idą przez funkcję
+  `SECURITY DEFINER` `raport_po_tokenie`.
+
+Istniejący użytkownicy zachowują swoje role. Skrypt jest idempotentny. Po wdrożeniu wdróż też ponownie
+funkcję `asystent-ai` (odmawia rolom innym niż `admin` / `pm`).
+
+### Import z pliku „CASH FLOW WPŁYWY Z FV.xlsx”
+
+Jednorazowo, skryptem `scripts/import-wplywy-xlsx.py` (wymaga `openpyxl`):
+
+```bash
+python3 scripts/import-wplywy-xlsx.py "CASH FLOW WPŁYWY Z FV.xlsx" --projekty projekty.csv --osoby osoby.csv --wyjscie import/
+```
+
+1. Wynik `mapowanie_kontraktow.csv` (nazwa z Excela → `projekt_id`, strona, status, `rozliczony`) i
+   `raport_anomalii.csv` — przejrzeć i poprawić ręcznie.
+2. Drugie uruchomienie z `--mapowanie import/mapowanie_kontraktow.csv` generuje `import_wplywy.sql`
+   do wklejenia w SQL Editor. Kontrakty niemieckie oraz wiersze z `pomin=1` są pomijane.
 
 ---
 

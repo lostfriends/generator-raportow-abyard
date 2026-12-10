@@ -210,7 +210,8 @@ create trigger wplywy_pozycje_znacznik before insert or update on public.wplywy_
 create or replace function public.wplywy_pozycje_straznik()
 returns trigger language plpgsql as $$
 begin
-  if public.moze_ksiegowac() then
+  -- auth.uid() is null: SQL Editor / service_role (np. jednorazowy import). Klient anon i tak nie przejdzie RLS.
+  if auth.uid() is null or public.moze_ksiegowac() then
     return new;
   end if;
   if tg_op = 'INSERT' then

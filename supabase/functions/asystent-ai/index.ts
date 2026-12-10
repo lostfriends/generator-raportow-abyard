@@ -271,6 +271,10 @@ async function uzytkownikZZadania(req: Request) {
   if (error || !data?.user) throw new BladUzytkownika("Sesja wygasła — zaloguj się ponownie.", 401);
   const { data: profil } = await supa
     .from("uzytkownicy").select("id, email, rola, imie_nazwisko").eq("id", data.user.id).maybeSingle();
+  // Asystent operuje na raportach — Księgowość i konta bez nadanej roli nie mają do nich dostępu.
+  if (!profil || !["admin", "pm"].includes(profil.rola)) {
+    throw new BladUzytkownika("Asystent AI jest dostępny tylko dla PM i administratorów.", 403);
+  }
   return {
     id: data.user.id,
     admin: profil?.rola === "admin",
