@@ -594,6 +594,12 @@ function pozycjeDoRozkladu(w) {
   return [];
 }
 
+// NOMENKLATURA: wszystko, co w kodzie nazywa się „cashflow*” (cashflowPlanowy,
+// macierzCashflow, cashflowGlobalny, przekrojCashflowu, MacierzCashflow…), to
+// HARMONOGRAM FINANSOWY (nie wpływy) — wartość umowy rozłożona w czasie wg
+// harmonogramu z raportów PM. Faktyczne wpływy od kontrahentów (FV, zapłaty)
+// to osobny moduł „Wpływy od kontrahentów” (identyfikatory wplywy*/Wplywy*).
+// W UI słowo „cashflow” nie występuje — jest dwuznaczne.
 // Pełny cashflow planowy: mapa { "YYYY-MM": kwota } ze wszystkich zadań.
 function cashflowPlanowy(harmonogram) {
   const mies = {};
@@ -708,7 +714,8 @@ const NOTA_PROGNOZY =
 const NOTA_PROGNOZY_DLUGA =
   "Kwoty pochodzą z harmonogramów raportów i zmieniają się z każdym kolejnym raportem — " +
   "wartość umowy każdego zadania jest rozkładana kalendarzowo na miesiące, a stan zaawansowania " +
-  "przyjmuje się na koniec miesiąca rozliczeniowego. To narzędzie do planowania, nie podstawa rozliczeń.";
+  "przyjmuje się na koniec miesiąca rozliczeniowego. To narzędzie do planowania, nie podstawa rozliczeń. " +
+  "Faktyczne wpływy od kontrahentów (FV i zapłaty) → moduł „Wpływy od kontrahentów”.";
 
 // Ciągła oś miesięcy "YYYY-MM" od najwcześniejszego do najpóźniejszego klucza.
 // Miesiące bez sprzedaży MUSZĄ być widoczne jako zera — inaczej wykres ściskałby
@@ -1210,7 +1217,7 @@ function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashf
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           {zakl("form", "Generator", onForm)}
           {zakl("archiwum", "Archiwum raportów", onArchiwum)}
-          {onCashflow && zakl("cashflow", "Cashflow globalny", onCashflow)}
+          {onCashflow && zakl("cashflow", "Harmonogram finansowy", onCashflow)}
           {onKoordynacja && zakl("koordynacja-pm", "Kto co prowadzi", onKoordynacja)}
           {jestAdmin && zakl("admin", "Panel admina", onAdmin)}
           <span style={{ color: "#8A867E", fontFamily: C.mono, fontSize: 11, display: "flex", alignItems: "center", gap: 8, marginLeft: 4 }}>
@@ -1334,7 +1341,7 @@ function nazwaPliku(f) {
 // Nazwa pliku eksportu (bez rozszerzenia).
 function nazwaPlikuEksportu(f) {
   const proj = (f.projekt || "inwestycja").replace(/[^\p{L}\p{N}_-]+/gu, "_");
-  return `Harmonogram_i_cashflow_-_${proj}_-_${f.dataOpracowania || dzisISO()}`;
+  return `Harmonogram_finansowy_-_${proj}_-_${f.dataOpracowania || dzisISO()}`;
 }
 
 // Komórki-pomocniki (skrót zapisu).
@@ -1420,7 +1427,7 @@ function arkuszCashflow(form, macierz) {
   const kolumny = [{ szer: 42 }, { szer: 16 }, { szer: 13 }, { szer: 13 }, ...miesiace.map(() => ({ szer: 11 }))];
 
   const wiersze = [];
-  wiersze.push([_txt(`Cashflow sprzedażowy — ${form.projekt || "inwestycja"}`, STYLE.TYTUL)]);
+  wiersze.push([_txt(`Harmonogram finansowy — ${form.projekt || "inwestycja"}`, STYLE.TYTUL)]);
   wiersze.push([_txt(`Raport nr ${form.numer} · stan na ${fmtPL(form.dataOpracowania) || "—"} · wartość umowy rozłożona kalendarzowo (netto)`, STYLE.PODPIS)]);
   wiersze.push([]);
   wiersze.push([
@@ -1459,7 +1466,7 @@ function arkuszCashflow(form, macierz) {
   ]);
 
   return {
-    nazwa: "Cashflow",
+    nazwa: "Harmonogram finansowy",
     kolumny,
     zamrozenie: { wiersze: 4, kolumny: 4 },
     scalenia: [`${adres(1, 1)}:${adres(nKol, 1)}`, `${adres(1, 2)}:${adres(nKol, 2)}`],
@@ -1499,7 +1506,7 @@ function arkuszCashflowCalosc(przekroj, opisZakresu, dzis) {
   const inw = przekroj.zKwotami;
   const nKol = 3 + miesiace.length;
   const w = [];
-  w.push([_txt("Cashflow globalny — prognoza sprzedaży w ujęciu miesięcznym", STYLE.TYTUL)]);
+  w.push([_txt("Harmonogram finansowy — prognoza sprzedaży w ujęciu miesięcznym (nie są to wpływy)", STYLE.TYTUL)]);
   w.push([_txt(`Stan na ${fmtPL(dzis)} · ${opisZakresu} (${inw.length}) · kwoty netto z najnowszego raportu każdej inwestycji`, STYLE.PODPIS)]);
   w.push([_txt(NOTA_PROGNOZY, STYLE.PODPIS)]);
   w.push([]);
@@ -1567,7 +1574,7 @@ function arkuszCashflowRoku(przekroj, rok, dzis) {
   const nKol = 3 + miesiace.length;
 
   const w = [];
-  w.push([_txt(`Cashflow globalny — rok ${rok}`, STYLE.TYTUL)]);
+  w.push([_txt(`Harmonogram finansowy — rok ${rok}`, STYLE.TYTUL)]);
   w.push([_txt(`Stan na ${fmtPL(dzis)} · ${inw.length} ${odmiana(inw.length, ["inwestycja", "inwestycje", "inwestycji"])} ze sprzedażą w ${rok} · kwoty netto`, STYLE.PODPIS)]);
   w.push([_txt(NOTA_PROGNOZY, STYLE.PODPIS)]);
   w.push([]);
@@ -1618,7 +1625,7 @@ function eksportCashflowGlobalny(przekroj, { tylkoWToku }) {
 
   // --- Arkusz podsumowania: jedna linia na inwestycję ---
   const w2 = [];
-  w2.push([_txt("Inwestycje w cashflow globalnym", STYLE.TYTUL)]);
+  w2.push([_txt("Inwestycje w harmonogramie finansowym", STYLE.TYTUL)]);
   w2.push([_txt(`Stan na ${fmtPL(dzis)} · źródłem kwot jest NAJNOWSZY raport każdej inwestycji`, STYLE.PODPIS)]);
   w2.push([_txt(NOTA_PROGNOZY, STYLE.PODPIS)]);
   w2.push([]);
@@ -1648,7 +1655,7 @@ function eksportCashflowGlobalny(przekroj, { tylkoWToku }) {
       _txt(p.wstrzymana ? "wstrzymana" : p.wToku ? "w toku" : "zakończona", STYLE.TEKST),
       _txt("—", STYLE.TEKST_SZARY), _txt("—", STYLE.TEKST_SZARY), _txt("—", STYLE.TEKST_SZARY),
       _txt("—", STYLE.TEKST_SZARY), _txt("—", STYLE.TEKST_SZARY), _txt("—", STYLE.TEKST_SZARY),
-      _txt("brak raportu — inwestycja poza cashflow", STYLE.TEKST),
+      _txt("brak raportu — inwestycja poza harmonogramem finansowym", STYLE.TEKST),
     ]);
   }
   w2.push([
@@ -1675,7 +1682,7 @@ function eksportCashflowGlobalny(przekroj, { tylkoWToku }) {
       ...przekroj.lata.map((rok) => arkuszCashflowRoku(przekroj, rok, dzis)),
       arkuszInwestycje,
     ],
-    `Cashflow_globalny_ABYARD_-_${dzis}`
+    `Harmonogram_finansowy_ABYARD_-_${dzis}`
   );
 }
 
@@ -2205,10 +2212,10 @@ export default function GeneratorRaportowABYARD() {
       // (PUSTY_RAPORT.harmonogram = null) przeszedłby blokadę mimo zera cashflow.
       if (!cashflowWlaczony || !harmonogramMaKwoty(form.harmonogram)) {
         window.alert(
-          "Nie można zapisać pierwszego raportu tej inwestycji bez cashflow.\n\n" +
-          "Cashflow (wartości umowy pozycji harmonogramu) jest obowiązkowy dla raportu nr 1 — " +
+          "Nie można zapisać pierwszego raportu tej inwestycji bez harmonogramu finansowego.\n\n" +
+          "Harmonogram finansowy (wartości umowy pozycji harmonogramu) jest obowiązkowy dla raportu nr 1 — " +
           "ustanawia bazę finansową dziedziczoną przez kolejne raporty tej budowy.\n\n" +
-          "Włącz cashflow w sekcji harmonogramu i uzupełnij wartości umowy przy pozycjach."
+          "Włącz harmonogram finansowy w sekcji harmonogramu i uzupełnij wartości umowy przy pozycjach."
         );
         return;
       }
@@ -2218,7 +2225,7 @@ export default function GeneratorRaportowABYARD() {
         const wiecej = braki.length > 12 ? `\n…i ${braki.length - 12} więcej` : "";
         window.alert(
           "Nie można zapisać pierwszego raportu tej inwestycji.\n\n" +
-          "Uzupełnij wartość umowy (cashflow) dla każdej pozycji harmonogramu, która ma wpisane daty. " +
+          "Uzupełnij wartość umowy (harmonogram finansowy) dla każdej pozycji harmonogramu, która ma wpisane daty. " +
           "Pozycje bez dat (zakres nie występuje) pomijamy. Brakuje:\n\n" +
           `${lista}${wiecej}`
         );
@@ -2774,7 +2781,7 @@ export default function GeneratorRaportowABYARD() {
         </Sekcja>
 
         <Sekcja tytul="Sprawy ogólne budowy">
-          <RichEdytor value={form.sprawyBudowy} onChange={(v) => upd("sprawyBudowy", v)} poleAI={NAZWA_SEKCJI_AI.sprawyBudowy} placeholder="Cash flow, roboty dodatkowe, umowy/aneksy, ustalenia z narad, BHP..." />
+          <RichEdytor value={form.sprawyBudowy} onChange={(v) => upd("sprawyBudowy", v)} poleAI={NAZWA_SEKCJI_AI.sprawyBudowy} placeholder="Rozliczenia, roboty dodatkowe, umowy/aneksy, ustalenia z narad, BHP..." />
         </Sekcja>
 
         <Sekcja tytul="Sprawy dotyczące Inwestora">
@@ -2922,7 +2929,7 @@ export default function GeneratorRaportowABYARD() {
           <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.linia}` }}>
             {!cashflowWlaczony ? (
               <>
-                <label style={lbl}>Cashflow sprzedażowy (wartość umowy rozłożona w czasie)
+                <label style={lbl}>Harmonogram finansowy (wartość umowy rozłożona w czasie)
                   {pierwszyRaportForm && <span style={{ marginLeft: 8, fontFamily: C.mono, fontSize: 9, fontWeight: 700, color: C.czerwony, background: "#FBECEA", padding: "2px 7px", borderRadius: 999, letterSpacing: "0.06em" }}>WYMAGANE — RAPORT NR 1</span>}
                 </label>
                 {pierwszyRaportForm && (
@@ -2933,19 +2940,19 @@ export default function GeneratorRaportowABYARD() {
                 <p style={{ fontSize: 12, color: C.szary, marginTop: -2, marginBottom: 10 }}>
                   Włącz, aby przy zadaniach harmonogramu pojawiła się kolumna „Wartość umowy". Na jej podstawie oraz dat i procentu zaawansowania powstanie miesięczne zestawienie sprzedaży (narastająco). Kwoty można podać na zadaniu głównym lub podpozycjach.
                 </p>
-                <button style={pierwszyRaportForm ? btnPrimary : btnGhost} onClick={() => setCashflowWlaczony(true)}>+ Utwórz cashflow</button>
+                <button style={pierwszyRaportForm ? btnPrimary : btnGhost} onClick={() => setCashflowWlaczony(true)}>+ Utwórz harmonogram finansowy</button>
               </>
             ) : (
               <>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 10 }}>
-                  <label style={{ ...lbl, marginBottom: 0 }}>Cashflow sprzedażowy
+                  <label style={{ ...lbl, marginBottom: 0 }}>Harmonogram finansowy
                     {pierwszyRaportForm && <span style={{ marginLeft: 8, fontFamily: C.mono, fontSize: 9, fontWeight: 700, color: C.czerwony, background: "#FBECEA", padding: "2px 7px", borderRadius: 999, letterSpacing: "0.06em" }}>WYMAGANE — RAPORT NR 1</span>}
                   </label>
                   <button style={{ ...miniBtn, color: "#C0392B", borderColor: "#E0B4B4" }}
                     onClick={() => {
                       const ostrz = pierwszyRaportForm
-                        ? "Cashflow jest OBOWIĄZKOWY dla pierwszego raportu inwestycji — bez niego nie zapiszesz raportu. Wyłączyć mimo to? Wpisane wartości umowy zostaną usunięte."
-                        : "Wyłączyć cashflow? Wpisane wartości umowy zostaną usunięte z tego raportu.";
+                        ? "Harmonogram finansowy jest OBOWIĄZKOWY dla pierwszego raportu inwestycji — bez niego nie zapiszesz raportu. Wyłączyć mimo to? Wpisane wartości umowy zostaną usunięte."
+                        : "Wyłączyć harmonogram finansowy? Wpisane wartości umowy zostaną usunięte z tego raportu.";
                       if (window.confirm(ostrz)) { wyczyscKwoty(); setCashflowWlaczony(false); }
                     }}>
                     Usuń cashflow
@@ -2972,11 +2979,11 @@ export default function GeneratorRaportowABYARD() {
           {/* Eksport dla inwestora — sam harmonogram + cashflow do .xlsx (załącznik do maila) */}
           <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.linia}`, display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <button type="button" style={btnGhost} onClick={() => eksportHarmonogramCashflow(form)}
-              title="Pobierz sam harmonogram i cashflow jako plik Excel — gotowy załącznik do maila (np. dla inwestora)">
+              title="Pobierz sam harmonogram robót i harmonogram finansowy jako plik Excel — gotowy załącznik do maila (np. dla inwestora)">
               ⬇ Eksport harmonogramu i cashflow (Excel)
             </button>
             <span style={{ fontSize: 12, color: C.szary, lineHeight: 1.5, maxWidth: 460 }}>
-              Osobny plik <strong>.xlsx</strong> z samym harmonogramem i {harmonogramMaKwoty(form.harmonogram) ? "cashflow" : "cashflow (gdy uzupełnisz wartości umowy)"} — bez opisów, zdjęć i oceny PM. Kwoty i daty jako edytowalne liczby, do wysłania inwestorowi.
+              Osobny plik <strong>.xlsx</strong> z samym harmonogramem i {harmonogramMaKwoty(form.harmonogram) ? "harmonogramem finansowym" : "harmonogramem finansowym (gdy uzupełnisz wartości umowy)"} — bez opisów, zdjęć i oceny PM. Kwoty i daty jako edytowalne liczby, do wysłania inwestorowi.
             </span>
           </div>
 
@@ -4392,7 +4399,7 @@ function WidokCashflowGlobalny({ jestAdmin, email, onForm, onArchiwum, onKoordyn
       setBlad("");
     } catch (e) {
       console.error(e);
-      setBlad("Nie udało się wczytać danych do cashflow.");
+      setBlad("Nie udało się wczytać danych harmonogramu finansowego.");
     } finally {
       setLadowanie(false);
     }
@@ -4480,8 +4487,8 @@ function WidokCashflowGlobalny({ jestAdmin, email, onForm, onArchiwum, onKoordyn
       <main style={{ maxWidth: 1080, margin: "0 auto", padding: "28px 24px 80px" }}>
         <NaglowekEkranu
           eyebrow="Finanse"
-          tytul="Cashflow globalny"
-          sub="Prognozowana sprzedaż wszystkich inwestycji w ujęciu miesięcznym — wartości umowy z harmonogramów rozłożone kalendarzowo. Z każdej inwestycji liczy się NAJNOWSZY raport, więc kwoty nie dublują się między kolejnymi raportami tej samej budowy. Kwoty netto."
+          tytul="Harmonogram finansowy"
+          sub="Prognozowana sprzedaż wszystkich inwestycji w ujęciu miesięcznym — wartości umowy z harmonogramów rozłożone kalendarzowo. Z każdej inwestycji liczy się NAJNOWSZY raport, więc kwoty nie dublują się między kolejnymi raportami tej samej budowy. Kwoty netto. To nie są wpływy od kontrahentów — te są w zakładce „Wpływy od kontrahentów”."
           akcje={<>
             <button onClick={() => wczytaj()} style={{ ...miniBtn, padding: "8px 14px", fontWeight: 600 }}>↻ Odśwież</button>
             <button
@@ -4537,7 +4544,7 @@ function WidokCashflowGlobalny({ jestAdmin, email, onForm, onArchiwum, onKoordyn
 
             {p.zKwotami.length === 0 ? (
               <div style={{ ...card, textAlign: "center", padding: 50, color: C.szary }}>
-                <div style={{ fontSize: 16, marginBottom: 8 }}>Brak danych do cashflow</div>
+                <div style={{ fontSize: 16, marginBottom: 8 }}>Brak danych do harmonogramu finansowego</div>
                 <div style={{ fontSize: 13, lineHeight: 1.6 }}>
                   Żadna inwestycja w tym zakresie nie ma raportu z wypełnionymi wartościami umowy
                   przy pozycjach harmonogramu. Cashflow pojawi się, gdy kierownicy uzupełnią kwoty.
@@ -6031,7 +6038,7 @@ function pdfCashflow(content, form) {
   const wN = szer(znNetto, fs), wD = szer(znData, fs);
   // Wolne miejsce rozdajemy kolumnom miesięcy (do 70 pt), by tabela wypełniała stronę.
   const monthW = Math.max(szer(znMies, fs), Math.min(70, Math.floor((CW_L - stale(fs)) / porcja)));
-  const tytulCash = "Harmonogram przepływów finansowych — sprzedaż (zł netto)";
+  const tytulCash = "Harmonogram finansowy — sprzedaż wg harmonogramu robót (zł netto)";
   const th = (t, al, col) => ({ text: t, font: "Mono", fillColor: ink, color: col || "#FFFFFF", fontSize: fs, alignment: al || "right", noWrap: al !== "left", margin: [PADX, 6, PADX, 6], border: [false, false, false, false] });
   const c = (t, o = {}) => ({ text: t, font: "Mono", fontSize: fs, alignment: o.al || "right", noWrap: o.al !== "left", fillColor: o.fill, color: o.color, bold: o.bold, margin: [PADX, 5, PADX, 5] });
   // Nagłówki miesięcy dwuwierszowo („10" nad „24") — mieszczą się w wąskich kolumnach.
@@ -6541,7 +6548,7 @@ function PodgladPDF({ form, onBack, nazwaPliku, raportId, publiczny, jestAdmin }
           const tdZ = { ...td, whiteSpace: "normal", minWidth: 120, maxWidth: 170 };
           return (
             <div className="strona-cashflow">
-            <BlokPDF tytul="Harmonogram przepływów finansowych — sprzedaż (zł netto)">
+            <BlokPDF tytul="Harmonogram finansowy — sprzedaż wg harmonogramu robót (zł netto)">
               <div style={{ overflowX: "auto", maxWidth: "100%" }}>
               <table style={{ borderCollapse: "collapse", width: "auto" }}>
                 <thead>
