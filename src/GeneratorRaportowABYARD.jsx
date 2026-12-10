@@ -7594,12 +7594,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                     </div>
                     <div style={{ textAlign: "right", fontSize: 12, color: C.szary, lineHeight: 1.5 }}>
                       <div>Wartość netto: <strong style={{ color: C.czarny }}>{wplZl(ps.wartNetto)} zł</strong></div>
-                      <div>Wpłynęło: <strong style={{ color: C.zielony }}>{ps.procZaplacono == null ? "—" : `${Math.round(ps.procZaplacono * 100)}%`}</strong> · pozostało: <strong style={{ color: C.czarny }}>{wplZl(ps.pozostalo)} zł</strong> brutto</div>
-                      {ps.pozostalo >= 1 && (
-                        <div>w transzach: <strong style={{ color: C.czarny }}>{wplZl(ps.wTranszach)} zł</strong>
-                          {ps.bezTranszy >= 1 && <> · <span title="Część wartości kontraktu bez zaplanowanej transzy — PM: dodaj prognozę" style={{ color: C.zoltyDeep, fontWeight: 700 }}>bez transzy: {wplZl(ps.bezTranszy)} zł</span></>}
-                        </div>
-                      )}
+                      <div>Wpłynęło: <strong style={{ color: C.zielony }}>{wplZl(ps.zaplacono)} zł</strong>{ps.procZaplacono == null ? "" : ` (${Math.round(ps.procZaplacono * 100)}%)`} · pozostało: <strong style={{ color: C.czarny }}>{wplZl(ps.pozostalo)} zł</strong> <span title="Kwoty brutto; pozostało = wartość kontraktu brutto − wpłynęło">brutto</span></div>
                     </div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       {al.liczbaPoTerminie > 0 && <Chip wariant="warn" title="Niezapłacone transze z minioną datą płatności">{al.liczbaPoTerminie} po terminie</Chip>}
