@@ -10,3 +10,4 @@ package-lock.json
 
 # Ręcznie pakowany build do deployu manualnego
 abyard-dist.zip
+__pycache__/
