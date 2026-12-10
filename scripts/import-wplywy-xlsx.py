@@ -343,12 +343,16 @@ def main():
         pm_id = emaile.get((m.get("pm_email") or "").strip().lower())
         if (m.get("pm_email") or "").strip() and not pm_id:
             print(f"UWAGA: nie znaleziono PM {m['pm_email']} dla {k['nazwa']}", file=sys.stderr)
+        pm_sql = sql_lit(pm_id)
+        imie = (m.get("pm_excel") or "").partition(" = ")[2].strip()
+        if not pm_id and imie:  # bez listy osób: dopasowanie po imieniu i nazwisku w bazie
+            pm_sql = f"(select id from public.uzytkownicy where lower(trim(imie_nazwisko)) = lower({sql_lit(imie)}) limit 1)"
         linie.append(
             "insert into public.wplywy_kontrakty (id, projekt_id, nazwa, strona, status, wartosc_netto, data_zakonczenia, "
             "pm_id, rozliczony, uwagi) values (" + ", ".join(sql_lit(x) for x in [
                 kid, (m.get("projekt_id") or "").strip() or None, k["nazwa"], m.get("strona") or k["strona"],
-                m.get("status") or k["status"], k["wartosc_netto"], k["data_zakonczenia"], pm_id,
-                str(m.get("rozliczony", "0")).strip() == "1", f"Import z Excela (wiersz {k['wiersz']})"]) + ");")
+                m.get("status") or k["status"], k["wartosc_netto"], k["data_zakonczenia"], "@PM@",
+                str(m.get("rozliczony", "0")).strip() == "1", f"Import z Excela (wiersz {k['wiersz']})"]).replace("'@PM@'", pm_sql) + ");")
         n_k += 1
         for p in k["pozycje"]:
             linie.append(
