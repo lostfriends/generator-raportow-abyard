@@ -116,10 +116,10 @@ klient). Rolę nadaje admin w panelu admina. Zmiany roli przez nie-admina blokuj
 | **Przerób** | wartość umowy × % zaawansowania prac | raport PM | PM |
 | **Harmonogram finansowy** | wartość robót rozłożona w czasie wg harmonogramu budowy (dawniej „Cashflow”) — **to nie są pieniądze od klienta** | raport PM, zakładka Harmonogram finansowy | PM |
 | **Prognoza wpływu** | spodziewana data i kwota zapłaty klienta za transzę / FV | Wpływy od kontrahentów | PM |
-| **Należność** | FV wystawiona, niezapłacona (w terminie / przeterminowana) | Wpływy od kontrahentów | Księgowość |
+| **Wpływ z FV** | oczekiwany wpływ za wystawioną, niezapłaconą fakturę (w terminie / po terminie) | Wpływy od kontrahentów | Księgowość |
 | **Wpływ** | faktycznie zaksięgowana zapłata klienta | Wpływy od kontrahentów | Księgowość |
 
-W macierzy tygodniowej każda pozycja trafia do jednej kategorii: wpływ (jeśli zapłacona) → należność
+W macierzy tygodniowej każda pozycja trafia do jednej kategorii: wpłynęło (jeśli zapłacona) → wpływ z FV
 (jeśli jest FV: termin płatności, kwota brutto) → prognoza wpływu (prognoza netto × (1 + VAT)).
 Tygodnie liczone wg ISO 8601 (poniedziałek–niedziela), więc numery mogą różnić się o 1 od
 `TYDZIEŃ.NUM(…;1)` ze starego pliku Excel.
