@@ -7320,7 +7320,9 @@ function wplKalendarz(kontrakty, dzis) {
     }
     g.poz.push(x); g.suma += x.kwota;
   }
-  return grupy.sort((a, b) => a.klucz.localeCompare(b.klucz));
+  // Kolejność: po terminie → tygodnie rosnąco → bez daty (zawsze na końcu).
+  const rz = (g) => (g.typ === "po" ? 0 : g.typ === "brak" ? 2 : 1);
+  return grupy.sort((a, b) => rz(a) - rz(b) || (a.klucz < b.klucz ? -1 : a.klucz > b.klucz ? 1 : 0));
 }
 
 function KalendarzWplywow({ kontrakty, dzis, osobyMap, pmowieKontraktu, onOtworz }) {
