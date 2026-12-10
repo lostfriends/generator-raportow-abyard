@@ -1,0 +1,295 @@
+-- ============================================================================
+--  WPŁYWY OD KONTRAHENTÓW + ROLA „KSIĘGOWOŚĆ” — instalacja / aktualizacja
+--  Uruchom całość w Supabase: SQL Editor -> New query -> wklej -> Run.
+--  Skrypt jest idempotentny (można go puszczać wielokrotnie).
+--
+--  NOMENKLATURA (nie mylić!):
+--   - „Harmonogram finansowy” (dawny „cashflow” w raportach) = wartość umowy
+--     rozłożona w czasie wg harmonogramu robót z raportów PM. Tu go NIE MA.
+--   - „Wpływy od kontrahentów” (ten skrypt) = faktury wystawione kontrahentom
+--     i faktyczne zapłaty + prognozy wpływów wpisywane przez PM.
+--
+--  Role (`uzytkownicy.rola`):
+--   - admin       — wszystko,
+--   - pm          — widzi wszystkie kontrakty; edytuje WYŁĄCZNIE prognozę
+--                   wpływu (data, kwota) na kontraktach swoich inwestycji
+--                   (tabela `przypisania`) lub gdzie jest wpisany jako PM,
+--                   do momentu oznaczenia pozycji jako zapłaconej,
+--   - ksiegowosc  — prowadzi kontrakty, faktury i wpływy; NIE MA dostępu do
+--                   raportów, archiwum ani udostępnień (polityki RESTRICTIVE).
+--
+--  Tabele:
+--   1. wplywy_kontrakty — kontrakt (nagłówek z pliku „CASH FLOW WPŁYWY Z FV”),
+--   2. wplywy_pozycje   — transza / FV: prognoza (PM) | faktura | wpływ (Księgowość),
+--   3. wplywy_historia  — audyt każdej zmiany (trigger).
+-- ============================================================================
+
+-- ----------------------------------------------------------------------------
+-- 0. Rola 'ksiegowosc' — jeżeli na `uzytkownicy.rola` jest CHECK, zastępujemy go
+--    wersją z trzema rolami. NOT VALID: nie sprawdza istniejących wierszy.
+-- ----------------------------------------------------------------------------
+do $$
+declare c record;
+begin
+  for c in
+    select con.conname
+    from pg_constraint con
+    join pg_class rel on rel.oid = con.conrelid
+    join pg_namespace n on n.oid = rel.relnamespace
+    where n.nspname = 'public' and rel.relname = 'uzytkownicy'
+      and con.contype = 'c'
+      and pg_get_constraintdef(con.oid) ilike '%rola%'
+  loop
+    execute format('alter table public.uzytkownicy drop constraint %I', c.conname);
+  end loop;
+end $$;
+
+alter table public.uzytkownicy
+  add constraint uzytkownicy_rola_chk
+  check (rola in ('admin', 'pm', 'ksiegowosc')) not valid;
+
+-- ----------------------------------------------------------------------------
+-- 1. Funkcje ról (SECURITY DEFINER — czytają `uzytkownicy` mimo jej RLS).
+-- ----------------------------------------------------------------------------
+create or replace function public.jest_adminem()
+returns boolean language sql security definer set search_path = public stable as $$
+  select exists (select 1 from public.uzytkownicy where id = auth.uid() and rola = 'admin');
+$$;
+
+create or replace function public.jest_ksiegowoscia()
+returns boolean language sql security definer set search_path = public stable as $$
+  select exists (select 1 from public.uzytkownicy where id = auth.uid() and rola = 'ksiegowosc');
+$$;
+
+create or replace function public.moze_ksiegowac()
+returns boolean language sql security definer set search_path = public stable as $$
+  select exists (select 1 from public.uzytkownicy
+                 where id = auth.uid() and rola in ('admin', 'ksiegowosc'));
+$$;
+
+-- ----------------------------------------------------------------------------
+-- 2. Tabele
+-- ----------------------------------------------------------------------------
+create table if not exists public.wplywy_kontrakty (
+  id               uuid primary key default gen_random_uuid(),
+  projekt_id       uuid references public.projekty(id) on delete set null,
+  nazwa            text not null,
+  strona           text not null default 'ABYARD'
+                   check (strona in ('ABYARD', 'MABUDO', 'URBA')),
+  status           text not null default 'podpisany'
+                   check (status in ('wewnetrzny', 'niepodpisany_szansa', 'podpisany', 'podpisany_pnb')),
+  wartosc_netto    numeric(14,2),
+  stawka_vat       numeric(5,2) not null default 8,
+  data_zakonczenia date,
+  sprzedawca       text,
+  pm_id            uuid references public.uzytkownicy(id) on delete set null,
+  rozliczony       boolean not null default false,
+  uwagi            text,
+  utworzono        timestamptz not null default now(),
+  zaktualizowano   timestamptz not null default now(),
+  zaktualizowal    uuid
+);
+create index if not exists wplywy_kontrakty_projekt_idx on public.wplywy_kontrakty (projekt_id);
+
+create table if not exists public.wplywy_pozycje (
+  id               uuid primary key default gen_random_uuid(),
+  kontrakt_id      uuid not null references public.wplywy_kontrakty(id) on delete cascade,
+  lp               integer,
+  opis             text,
+  -- Prognoza wpływu (PM)
+  prognoza_data    date,
+  prognoza_netto   numeric(14,2),
+  -- Faktura (Księgowość)
+  nr_fv            text,
+  data_wystawienia date,
+  termin_platnosci date,
+  netto            numeric(14,2),
+  stawka_vat       numeric(5,2),
+  brutto           numeric(14,2),
+  -- Wpływ (Księgowość)
+  status_zaplaty   text not null default 'NIE' check (status_zaplaty in ('NIE', 'CZESC', 'TAK')),
+  kwota_wplywu     numeric(14,2),
+  data_wplywu      date,
+  utworzono        timestamptz not null default now(),
+  zaktualizowano   timestamptz not null default now(),
+  zaktualizowal    uuid
+);
+create index if not exists wplywy_pozycje_kontrakt_idx on public.wplywy_pozycje (kontrakt_id);
+
+create table if not exists public.wplywy_historia (
+  id        bigint generated always as identity primary key,
+  tabela    text not null,
+  rekord_id uuid not null,
+  operacja  text not null,
+  kto       uuid,
+  kiedy     timestamptz not null default now(),
+  stare     jsonb,
+  nowe      jsonb
+);
+create index if not exists wplywy_historia_rekord_idx on public.wplywy_historia (rekord_id, kiedy desc);
+
+-- Czy bieżący użytkownik jest PM-em danego kontraktu?
+create or replace function public.jest_pm_kontraktu(kid uuid)
+returns boolean language sql security definer set search_path = public stable as $$
+  select exists (
+    select 1 from public.wplywy_kontrakty k
+    where k.id = kid
+      and (
+        k.pm_id = auth.uid()
+        or (k.projekt_id is not null and exists (
+              select 1 from public.przypisania p
+              where p.projekt_id = k.projekt_id and p.uzytkownik = auth.uid()))
+      )
+  );
+$$;
+
+-- ----------------------------------------------------------------------------
+-- 3. Triggery: znacznik zmiany, strażnik kolumn, audyt
+-- ----------------------------------------------------------------------------
+create or replace function public.wplywy_znacznik()
+returns trigger language plpgsql as $$
+begin
+  new.zaktualizowano := now();
+  new.zaktualizowal  := auth.uid();
+  return new;
+end $$;
+
+drop trigger if exists wplywy_kontrakty_znacznik on public.wplywy_kontrakty;
+create trigger wplywy_kontrakty_znacznik before insert or update on public.wplywy_kontrakty
+  for each row execute function public.wplywy_znacznik();
+
+drop trigger if exists wplywy_pozycje_znacznik on public.wplywy_pozycje;
+create trigger wplywy_pozycje_znacznik before insert or update on public.wplywy_pozycje
+  for each row execute function public.wplywy_znacznik();
+
+-- Strażnik: RLS nie ogranicza kolumn, więc pola Faktury i Wpływu pilnujemy tu.
+-- PM może ustawić/zmienić wyłącznie: lp, opis, prognoza_data, prognoza_netto.
+create or replace function public.wplywy_pozycje_straznik()
+returns trigger language plpgsql as $$
+begin
+  if public.moze_ksiegowac() then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    if new.nr_fv is not null or new.data_wystawienia is not null or new.termin_platnosci is not null
+       or new.netto is not null or new.stawka_vat is not null or new.brutto is not null
+       or new.status_zaplaty <> 'NIE' or new.kwota_wplywu is not null or new.data_wplywu is not null then
+      raise exception 'Dane faktury i wpływu uzupełnia Księgowość' using errcode = '42501';
+    end if;
+  else
+    if new.kontrakt_id      is distinct from old.kontrakt_id
+       or new.nr_fv            is distinct from old.nr_fv
+       or new.data_wystawienia is distinct from old.data_wystawienia
+       or new.termin_platnosci is distinct from old.termin_platnosci
+       or new.netto            is distinct from old.netto
+       or new.stawka_vat       is distinct from old.stawka_vat
+       or new.brutto           is distinct from old.brutto
+       or new.status_zaplaty   is distinct from old.status_zaplaty
+       or new.kwota_wplywu     is distinct from old.kwota_wplywu
+       or new.data_wplywu      is distinct from old.data_wplywu then
+      raise exception 'Dane faktury i wpływu uzupełnia Księgowość' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists wplywy_pozycje_straznik on public.wplywy_pozycje;
+create trigger wplywy_pozycje_straznik before insert or update on public.wplywy_pozycje
+  for each row execute function public.wplywy_pozycje_straznik();
+
+-- Audyt (SECURITY DEFINER — użytkownicy nie mają prawa zapisu do historii).
+create or replace function public.wplywy_audyt()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.wplywy_historia (tabela, rekord_id, operacja, kto, stare, nowe)
+  values (
+    tg_table_name,
+    coalesce(new.id, old.id),
+    tg_op,
+    auth.uid(),
+    case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) end,
+    case when tg_op in ('INSERT', 'UPDATE') then to_jsonb(new) end
+  );
+  return null;
+end $$;
+
+drop trigger if exists wplywy_kontrakty_audyt on public.wplywy_kontrakty;
+create trigger wplywy_kontrakty_audyt after insert or update or delete on public.wplywy_kontrakty
+  for each row execute function public.wplywy_audyt();
+
+drop trigger if exists wplywy_pozycje_audyt on public.wplywy_pozycje;
+create trigger wplywy_pozycje_audyt after insert or update or delete on public.wplywy_pozycje
+  for each row execute function public.wplywy_audyt();
+
+-- ----------------------------------------------------------------------------
+-- 4. RLS — tabele wpływów
+-- ----------------------------------------------------------------------------
+alter table public.wplywy_kontrakty enable row level security;
+alter table public.wplywy_pozycje   enable row level security;
+alter table public.wplywy_historia  enable row level security;
+
+-- Odczyt: każdy zalogowany (PM widzi całe zestawienie, jak dziś w Excelu).
+drop policy if exists wk_select on public.wplywy_kontrakty;
+create policy wk_select on public.wplywy_kontrakty for select to authenticated using (true);
+
+drop policy if exists wk_zapis on public.wplywy_kontrakty;
+create policy wk_zapis on public.wplywy_kontrakty for all to authenticated
+  using (public.moze_ksiegowac()) with check (public.moze_ksiegowac());
+
+drop policy if exists wp_select on public.wplywy_pozycje;
+create policy wp_select on public.wplywy_pozycje for select to authenticated using (true);
+
+drop policy if exists wp_insert on public.wplywy_pozycje;
+create policy wp_insert on public.wplywy_pozycje for insert to authenticated
+  with check (public.moze_ksiegowac() or public.jest_pm_kontraktu(kontrakt_id));
+
+drop policy if exists wp_update on public.wplywy_pozycje;
+create policy wp_update on public.wplywy_pozycje for update to authenticated
+  using (public.moze_ksiegowac()
+         or (public.jest_pm_kontraktu(kontrakt_id) and status_zaplaty <> 'TAK'))
+  with check (public.moze_ksiegowac()
+         or (public.jest_pm_kontraktu(kontrakt_id) and status_zaplaty <> 'TAK'));
+
+drop policy if exists wp_delete on public.wplywy_pozycje;
+create policy wp_delete on public.wplywy_pozycje for delete to authenticated
+  using (public.moze_ksiegowac()
+         or (public.jest_pm_kontraktu(kontrakt_id) and nr_fv is null and status_zaplaty = 'NIE'));
+
+drop policy if exists wh_select on public.wplywy_historia;
+create policy wh_select on public.wplywy_historia for select to authenticated
+  using (public.moze_ksiegowac());
+
+-- ----------------------------------------------------------------------------
+-- 5. Księgowość odcięta od raportów — polityki RESTRICTIVE (AND z istniejącymi,
+--    więc działają niezależnie od polityk spoza repo). Publiczne linki idą przez
+--    `raport_po_tokenie()` (SECURITY DEFINER), więc ich to nie dotyczy.
+-- ----------------------------------------------------------------------------
+drop policy if exists ksieg_brak_raportow on public.raporty;
+create policy ksieg_brak_raportow on public.raporty as restrictive for all to authenticated
+  using (not public.jest_ksiegowoscia()) with check (not public.jest_ksiegowoscia());
+
+drop policy if exists ksieg_brak_udostepnien on public.udostepnienia;
+create policy ksieg_brak_udostepnien on public.udostepnienia as restrictive for all to authenticated
+  using (not public.jest_ksiegowoscia()) with check (not public.jest_ksiegowoscia());
+
+-- Projekty: Księgowość CZYTA (nazwy do powiązania kontraktu), ale nie zmienia.
+drop policy if exists ksieg_projekty_ins on public.projekty;
+create policy ksieg_projekty_ins on public.projekty as restrictive for insert to authenticated
+  with check (not public.jest_ksiegowoscia());
+drop policy if exists ksieg_projekty_upd on public.projekty;
+create policy ksieg_projekty_upd on public.projekty as restrictive for update to authenticated
+  using (not public.jest_ksiegowoscia()) with check (not public.jest_ksiegowoscia());
+drop policy if exists ksieg_projekty_del on public.projekty;
+create policy ksieg_projekty_del on public.projekty as restrictive for delete to authenticated
+  using (not public.jest_ksiegowoscia());
+
+-- Przypisania PM↔projekt: Księgowość nie zmienia.
+drop policy if exists ksieg_przypisania_ins on public.przypisania;
+create policy ksieg_przypisania_ins on public.przypisania as restrictive for insert to authenticated
+  with check (not public.jest_ksiegowoscia());
+drop policy if exists ksieg_przypisania_upd on public.przypisania;
+create policy ksieg_przypisania_upd on public.przypisania as restrictive for update to authenticated
+  using (not public.jest_ksiegowoscia()) with check (not public.jest_ksiegowoscia());
+drop policy if exists ksieg_przypisania_del on public.przypisania;
+create policy ksieg_przypisania_del on public.przypisania as restrictive for delete to authenticated
+  using (not public.jest_ksiegowoscia());
