@@ -125,9 +125,19 @@ export async function mojProfil() {
     .eq("id", u.user.id)
     .maybeSingle();
   if (error) throw error;
-  // Gdyby trigger nie zdążył — zwróć minimalny profil PM
-  return data || { id: u.user.id, email: u.user.email, rola: "pm" };
+  // Gdyby trigger nie zdążył — konto bez roli (czeka na nadanie uprawnień przez admina).
+  return data || { id: u.user.id, email: u.user.email, rola: "oczekuje" };
 }
+
+// Role: "admin" | "pm" | "ksiegowosc" | "oczekuje". Sprawdzenia ról w jednym miejscu.
+//   ksiegowosc — WYŁĄCZNIE moduł „Wpływy od kontrahentów” (bez raportów i archiwum),
+//   oczekuje   — nowe konto: ekran „Oczekiwanie na nadanie uprawnień”, dopóki
+//                admin nie nada roli (baza i tak nie wyda takiemu kontu danych).
+export const ROLE = { pm: "PM", ksiegowosc: "Księgowość", admin: "Admin", oczekuje: "Oczekuje" };
+export const czekaNaRole = (p) => !p || !["admin", "pm", "ksiegowosc"].includes(p.rola);
+export const jestAdmin = (p) => p?.rola === "admin";
+export const jestKsiegowosc = (p) => p?.rola === "ksiegowosc";
+export const mozeKsiegowac = (p) => jestAdmin(p) || jestKsiegowosc(p);
 
 /* ===========================================================================
    PRZYPISANIA I ROLE (panel admina)
@@ -214,7 +224,7 @@ export async function usunPrzypisanie(id) {
   if (error) throw error;
 }
 
-// Zmień rolę użytkownika (admin/pm).
+// Zmień rolę użytkownika (admin / pm / ksiegowosc).
 export async function ustawRole(uzytkownikId, rola) {
   const { error } = await supabase
     .from("uzytkownicy")
@@ -927,4 +937,110 @@ export async function poprzedniRaportDoAnalizy(projektId, numer) {
     .limit(1);
   if (error) throw error;
   return data && data.length > 0 ? data[0] : null;
+}
+
+/* ===========================================================================
+   WPŁYWY OD KONTRAHENTÓW (faktury i zapłaty — NIE mylić z harmonogramem
+   finansowym z raportów). Uprawnienia egzekwuje baza (supabase/wplywy.sql):
+   PM zmienia tylko prognozę wpływu, Księgowość/Admin — fakturę i wpływ.
+   =========================================================================== */
+const POLA_KONTRAKTU = ["projekt_id", "nazwa", "strona", "status", "wartosc_netto", "stawka_vat",
+  "data_zakonczenia", "sprzedawca", "pm_id", "rozliczony", "uwagi"];
+const POLA_PROGNOZY = ["kontrakt_id", "lp", "opis", "prognoza_data", "prognoza_netto"];
+const POLA_KSIEGOWE = ["nr_fv", "data_wystawienia", "termin_platnosci", "netto", "stawka_vat", "brutto",
+  "status_zaplaty", "kwota_wplywu", "data_wplywu"];
+
+// Puste stringi z formularza -> null (kolumny date/numeric nie przyjmą "").
+function wybierz(obj, pola) {
+  const o = {};
+  for (const k of pola) if (k in obj) o[k] = obj[k] === "" ? null : obj[k];
+  return o;
+}
+
+// Wszystkie kontrakty z pozycjami (posortowane: nazwa kontraktu, lp, data).
+export async function listaWplywow() {
+  const { data, error } = await supabase
+    .from("wplywy_kontrakty")
+    .select("*, wplywy_pozycje(*)")
+    .order("nazwa", { ascending: true });
+  if (error) throw error;
+  return (data || []).map((k) => ({
+    ...k,
+    pozycje: (k.wplywy_pozycje || []).slice().sort((a, b) =>
+      (a.lp ?? 9999) - (b.lp ?? 9999) || String(a.utworzono).localeCompare(String(b.utworzono))),
+  }));
+}
+
+// Lista inwestycji (aktywnych i nieaktywnych) do powiązania kontraktu.
+export async function projektyDoWplywow() {
+  const { data, error } = await supabase
+    .from("projekty")
+    .select("id, nazwa, aktywny")
+    .order("nazwa", { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+
+// Przypisania PM↔projekt — do ustalenia, które kontrakty PM może prognozować.
+export async function przypisaniaDoWplywow() {
+  const { data, error } = await supabase.from("przypisania").select("uzytkownik, projekt_id");
+  if (error) throw error;
+  return data || [];
+}
+
+// Lista osób (do wyboru PM kontraktu).
+export async function osobyDoWplywow() {
+  const { data, error } = await supabase
+    .from("uzytkownicy")
+    .select("id, email, rola, imie_nazwisko")
+    .order("imie_nazwisko", { ascending: true, nullsFirst: false });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function zapiszKontraktWplywow(k) {
+  const wiersz = wybierz(k, POLA_KONTRAKTU);
+  const q = k.id
+    ? supabase.from("wplywy_kontrakty").update(wiersz).eq("id", k.id)
+    : supabase.from("wplywy_kontrakty").insert(wiersz);
+  const { data, error } = await q.select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function usunKontraktWplywow(id) {
+  const { error } = await supabase.from("wplywy_kontrakty").delete().eq("id", id);
+  if (error) throw error;
+}
+
+// tryb "pm": wysyłamy WYŁĄCZNIE pola prognozy — baza i tak odrzuci resztę.
+export async function zapiszPozycjeWplywow(p, { tryb = "pm" } = {}) {
+  const pola = tryb === "ksiegowosc" ? [...POLA_PROGNOZY, ...POLA_KSIEGOWE] : POLA_PROGNOZY;
+  const wiersz = wybierz(p, pola);
+  if (p.id) delete wiersz.kontrakt_id;
+  const q = p.id
+    ? supabase.from("wplywy_pozycje").update(wiersz).eq("id", p.id)
+    : supabase.from("wplywy_pozycje").insert(wiersz);
+  const { data, error } = await q.select();
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error("Brak uprawnień do zmiany tej pozycji.");
+  return data[0];
+}
+
+export async function usunPozycjeWplywow(id) {
+  const { data, error } = await supabase.from("wplywy_pozycje").delete().eq("id", id).select("id");
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error("Brak uprawnień do usunięcia tej pozycji.");
+}
+
+// Historia zmian rekordu (kontraktu lub pozycji) — Admin i Księgowość.
+export async function historiaWplywow(rekordId) {
+  const { data, error } = await supabase
+    .from("wplywy_historia")
+    .select("*")
+    .eq("rekord_id", rekordId)
+    .order("kiedy", { ascending: false })
+    .limit(50);
+  if (error) throw error;
+  return data || [];
 }

@@ -16,7 +16,10 @@
 --                   (tabela `przypisania`) lub gdzie jest wpisany jako PM,
 --                   do momentu oznaczenia pozycji jako zapłaconej,
 --   - ksiegowosc  — prowadzi kontrakty, faktury i wpływy; NIE MA dostępu do
---                   raportów, archiwum ani udostępnień (polityki RESTRICTIVE).
+--                   raportów, archiwum ani udostępnień (polityki RESTRICTIVE),
+--   - oczekuje    — nowe konto po rejestracji; brak dostępu do czegokolwiek,
+--                   dopóki admin nie nada roli (aplikacja pokazuje ekran
+--                   „Oczekiwanie na nadanie uprawnień”).
 --
 --  Tabele:
 --   1. wplywy_kontrakty — kontrakt (nagłówek z pliku „CASH FLOW WPŁYWY Z FV”),
@@ -25,8 +28,8 @@
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
--- 0. Rola 'ksiegowosc' — jeżeli na `uzytkownicy.rola` jest CHECK, zastępujemy go
---    wersją z trzema rolami. NOT VALID: nie sprawdza istniejących wierszy.
+-- 0. Role 'ksiegowosc' i 'oczekuje' — jeżeli na `uzytkownicy.rola` jest CHECK,
+--    zastępujemy go nowym. NOT VALID: nie sprawdza istniejących wierszy.
 -- ----------------------------------------------------------------------------
 do $$
 declare c record;
@@ -46,7 +49,40 @@ end $$;
 
 alter table public.uzytkownicy
   add constraint uzytkownicy_rola_chk
-  check (rola in ('admin', 'pm', 'ksiegowosc')) not valid;
+  check (rola in ('admin', 'pm', 'ksiegowosc', 'oczekuje')) not valid;
+
+-- Nowe konta czekają na decyzję admina. Trigger (a nie tylko DEFAULT), bo
+-- trigger rejestracji spoza repo może wpisywać rolę jawnie (np. 'pm').
+-- Admin (jest_adminem) może wstawić wiersz z dowolną rolą.
+alter table public.uzytkownicy alter column rola set default 'oczekuje';
+
+create or replace function public.uzytkownicy_nowe_oczekuje()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if not public.jest_adminem() then
+    new.rola := 'oczekuje';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists uzytkownicy_nowe_oczekuje on public.uzytkownicy;
+create trigger uzytkownicy_nowe_oczekuje before insert on public.uzytkownicy
+  for each row execute function public.uzytkownicy_nowe_oczekuje();
+
+-- Zwykły użytkownik nie może sam sobie zmienić roli (np. z 'oczekuje' na 'pm').
+create or replace function public.uzytkownicy_straznik_roli()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.rola is distinct from old.rola
+     and auth.uid() is not null and not public.jest_adminem() then
+    raise exception 'Rolę nadaje administrator' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists uzytkownicy_straznik_roli on public.uzytkownicy;
+create trigger uzytkownicy_straznik_roli before update on public.uzytkownicy
+  for each row execute function public.uzytkownicy_straznik_roli();
 
 -- ----------------------------------------------------------------------------
 -- 1. Funkcje ról (SECURITY DEFINER — czytają `uzytkownicy` mimo jej RLS).
@@ -59,6 +95,13 @@ $$;
 create or replace function public.jest_ksiegowoscia()
 returns boolean language sql security definer set search_path = public stable as $$
   select exists (select 1 from public.uzytkownicy where id = auth.uid() and rola = 'ksiegowosc');
+$$;
+
+-- Konto z nadaną rolą (nie 'oczekuje').
+create or replace function public.ma_uprawnienia()
+returns boolean language sql security definer set search_path = public stable as $$
+  select exists (select 1 from public.uzytkownicy
+                 where id = auth.uid() and rola in ('admin', 'pm', 'ksiegowosc'));
 $$;
 
 create or replace function public.moze_ksiegowac()
@@ -230,14 +273,14 @@ alter table public.wplywy_historia  enable row level security;
 
 -- Odczyt: każdy zalogowany (PM widzi całe zestawienie, jak dziś w Excelu).
 drop policy if exists wk_select on public.wplywy_kontrakty;
-create policy wk_select on public.wplywy_kontrakty for select to authenticated using (true);
+create policy wk_select on public.wplywy_kontrakty for select to authenticated using (public.ma_uprawnienia());
 
 drop policy if exists wk_zapis on public.wplywy_kontrakty;
 create policy wk_zapis on public.wplywy_kontrakty for all to authenticated
   using (public.moze_ksiegowac()) with check (public.moze_ksiegowac());
 
 drop policy if exists wp_select on public.wplywy_pozycje;
-create policy wp_select on public.wplywy_pozycje for select to authenticated using (true);
+create policy wp_select on public.wplywy_pozycje for select to authenticated using (public.ma_uprawnienia());
 
 drop policy if exists wp_insert on public.wplywy_pozycje;
 create policy wp_insert on public.wplywy_pozycje for insert to authenticated
@@ -266,11 +309,13 @@ create policy wh_select on public.wplywy_historia for select to authenticated
 -- ----------------------------------------------------------------------------
 drop policy if exists ksieg_brak_raportow on public.raporty;
 create policy ksieg_brak_raportow on public.raporty as restrictive for all to authenticated
-  using (not public.jest_ksiegowoscia()) with check (not public.jest_ksiegowoscia());
+  using (public.ma_uprawnienia() and not public.jest_ksiegowoscia())
+  with check (public.ma_uprawnienia() and not public.jest_ksiegowoscia());
 
 drop policy if exists ksieg_brak_udostepnien on public.udostepnienia;
 create policy ksieg_brak_udostepnien on public.udostepnienia as restrictive for all to authenticated
-  using (not public.jest_ksiegowoscia()) with check (not public.jest_ksiegowoscia());
+  using (public.ma_uprawnienia() and not public.jest_ksiegowoscia())
+  with check (public.ma_uprawnienia() and not public.jest_ksiegowoscia());
 
 -- Projekty: Księgowość CZYTA (nazwy do powiązania kontraktu), ale nie zmienia.
 drop policy if exists ksieg_projekty_ins on public.projekty;
@@ -293,3 +338,15 @@ create policy ksieg_przypisania_upd on public.przypisania as restrictive for upd
 drop policy if exists ksieg_przypisania_del on public.przypisania;
 create policy ksieg_przypisania_del on public.przypisania as restrictive for delete to authenticated
   using (not public.jest_ksiegowoscia());
+
+-- ----------------------------------------------------------------------------
+-- 6. Konta 'oczekuje' — brak wglądu w inwestycje i przypisania (własny wiersz
+--    w `uzytkownicy` musi zostać czytelny: aplikacja sprawdza z niego rolę).
+-- ----------------------------------------------------------------------------
+drop policy if exists oczekuje_brak_projektow on public.projekty;
+create policy oczekuje_brak_projektow on public.projekty as restrictive for select to authenticated
+  using (public.ma_uprawnienia());
+
+drop policy if exists oczekuje_brak_przypisan on public.przypisania;
+create policy oczekuje_brak_przypisan on public.przypisania as restrictive for select to authenticated
+  using (public.ma_uprawnienia());
