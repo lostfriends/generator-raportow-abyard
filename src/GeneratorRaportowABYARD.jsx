@@ -6964,7 +6964,7 @@ const WPL_TYGODNIE = 26;
 const WPL_SLOWNIK = [
   ["Prognoza wpływu", "spodziewana data i kwota zapłaty kontrahenta za transzę/FV — wpisuje PM"],
   ["Wpływ z FV", "oczekiwany wpływ za wystawioną fakturę — termin płatności i kwota brutto z FV; dane FV wpisuje Księgowość"],
-  ["Wpływ", "zapłata faktycznie otrzymana od kontrahenta — wpisuje Księgowość"],
+  ["Wpłynęło", "zapłata faktycznie otrzymana od kontrahenta — wpisuje Księgowość"],
   ["Harmonogram finansowy", "osobna zakładka: wartość robót rozłożona w czasie wg harmonogramów z raportów PM (to nie są wpływy)"],
 ];
 
