@@ -19,7 +19,7 @@ Zasady interpretacji (zgodne z mailami K. Darula z 25.11 i 07.12.2026):
   - Status: kolor wypełnienia nagłówka wg arkusza „DANE LEGENDA”; szare tło (motyw 0) nie jest w legendzie —
     wtedy kolor z kolumny F albo „podpisany” (do przejrzenia).
   - Rozliczony („wyszarzony”): szara czcionka nagłówka (motyw 0, odcień −25%) albo ukryty wiersz.
-    Sprawdzane: czy wszystkie pozycje mają TAK.
+    Sprawdzane: czy wszystkie pozycje mają TAK. Rozliczone są domyślnie pomijane (pomin = 1 w mapowaniu).
   - Kontrakty niemieckie (DE …, URBAQUELL, URBAGERMANY) są pomijane.
 
 Wymaga: openpyxl. Uruchamiaj z -I, plik wejściowy podawaj jako argument.
@@ -298,7 +298,7 @@ def main():
                         *[f"{c[1]['nazwa']} ({c[0]}) {c[1]['id']}" for c in kand[1:3]], *[""] * (2 - len(kand[1:3])),
                         k["strona"], k["status"], int(k["rozliczony"]), (o or {}).get("email", ""),
                         "/".join(sorted(k["pm_inicjaly"])) + (f" = {o['imie_nazwisko']}" if o else ""),
-                        k["wartosc_netto"] or "", len(k["pozycje"]), 0])
+                        k["wartosc_netto"] or "", len(k["pozycje"]), int(k["rozliczony"])])
 
     with open(os.path.join(a.wyjscie, "raport_anomalii.csv"), "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["wiersz", "kontrakt", "rodzaj", "opis"], delimiter=";")
