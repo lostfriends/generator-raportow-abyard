@@ -351,3 +351,39 @@ create policy oczekuje_brak_projektow on public.projekty as restrictive for sele
 drop policy if exists oczekuje_brak_przypisan on public.przypisania;
 create policy oczekuje_brak_przypisan on public.przypisania as restrictive for select to authenticated
   using (public.ma_uprawnienia());
+
+-- ----------------------------------------------------------------------------
+-- 7. Jedna nazwa w całej aplikacji: kontrakt powiązany z inwestycją nosi
+--    nazwę inwestycji z generatora (bez dualizmu). Księgowość może założyć
+--    kontrakt wcześniej, pod własną roboczą nazwą — po przypisaniu inwestycji
+--    nazwa zmienia się automatycznie, a każda późniejsza zmiana nazwy
+--    inwestycji w generatorze przechodzi na kontrakt.
+--    Jedna inwestycja = jeden kontrakt.
+-- ----------------------------------------------------------------------------
+create unique index if not exists wplywy_kontrakty_projekt_uq
+  on public.wplywy_kontrakty (projekt_id) where projekt_id is not null;
+
+create or replace function public.wplywy_kontrakty_nazwa_z_projektu()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.projekt_id is not null then
+    select p.nazwa into new.nazwa from public.projekty p where p.id = new.projekt_id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists wplywy_kontrakty_nazwa on public.wplywy_kontrakty;
+create trigger wplywy_kontrakty_nazwa before insert or update on public.wplywy_kontrakty
+  for each row execute function public.wplywy_kontrakty_nazwa_z_projektu();
+
+create or replace function public.projekty_nazwa_do_wplywow()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.nazwa is distinct from old.nazwa then
+    update public.wplywy_kontrakty set nazwa = new.nazwa
+     where projekt_id = new.id and nazwa is distinct from new.nazwa;
+  end if;
+  return null;
+end $$;
+drop trigger if exists projekty_nazwa_do_wplywow on public.projekty;
+create trigger projekty_nazwa_do_wplywow after update of nazwa on public.projekty
+  for each row execute function public.projekty_nazwa_do_wplywow();

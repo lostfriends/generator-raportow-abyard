@@ -7114,7 +7114,7 @@ function eksportWplywy(kontrakty, osobyMap, projMap) {
     const st = WPL_STATUS[k.status]?.nazwa || k.status;
     w.push([
       _txt("", STYLE.STOPKA_TEKST),
-      _txt(`${k.nazwa}${k.projekt_id && projMap[k.projekt_id] ? ` [${projMap[k.projekt_id].nazwa}]` : ""}`, STYLE.STOPKA_TEKST),
+      _txt(k.nazwa, STYLE.STOPKA_TEKST),
       _txt(pmNazwa(k.pm_id), STYLE.STOPKA_TEKST),
       _txt(`${k.strona} · ${st}${k.rozliczony ? " · ROZLICZONY" : ""}`, STYLE.STOPKA_TEKST),
       _txt("Wartość netto:", STYLE.STOPKA_TEKST), _num(ps.wartNetto, STYLE.STOPKA_ZL),
@@ -7166,19 +7166,30 @@ function eksportWplywy(kontrakty, osobyMap, projMap) {
 }
 
 /* ---------- Edycja kontraktu (Księgowość / Admin) ---------- */
-function FormularzKontraktuWplywow({ kontrakt, projekty, osoby, onZapisz, onAnuluj, onUsun }) {
+function FormularzKontraktuWplywow({ kontrakt, projekty, osoby, zajeteProjekty, onZapisz, onAnuluj, onUsun }) {
   const [k, setK] = React.useState(() => ({ strona: "ABYARD", status: "podpisany", stawka_vat: 8, rozliczony: false, ...kontrakt }));
   const u = (pole, v) => setK((x) => ({ ...x, [pole]: v }));
+  // Kontrakt powiązany z inwestycją nosi jej nazwę z generatora (baza pilnuje tego triggerem).
+  const projektK = k.projekt_id ? projekty.find((p) => p.id === k.projekt_id) : null;
+  const zajety = (pid) => zajeteProjekty && zajeteProjekty[pid] && zajeteProjekty[pid] !== kontrakt?.id;
   const pole = (etyk, el, szer = "1 1 200px") => (<div style={{ flex: szer, minWidth: 0 }}><label style={lbl}>{etyk}</label>{el}</div>);
   return (
     <div style={{ ...card, border: `1.5px solid ${C.zolty}` }}>
       <div style={secTitle}><span style={{ color: C.zolty, fontWeight: 700 }}>/ </span>{kontrakt?.id ? "Edycja kontraktu" : "Nowy kontrakt"}</div>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        {pole("Nazwa kontraktu", <input style={inp} value={k.nazwa || ""} onChange={(e) => u("nazwa", e.target.value)} placeholder="np. DOBRA – KRUPCAŁA (finish)" />, "2 1 320px")}
+        {pole(projektK ? "Nazwa kontraktu (= nazwa inwestycji w generatorze)" : "Nazwa robocza kontraktu",
+          projektK
+            ? <input style={{ ...inp, background: "#F0EEE8", color: C.szary }} value={projektK.nazwa} disabled title="Nazwę nadaje inwestycja w generatorze" />
+            : <input style={inp} value={k.nazwa || ""} onChange={(e) => u("nazwa", e.target.value)} placeholder="np. DOBRA – KRUPCAŁA" />, "2 1 320px")}
         {pole("Inwestycja w generatorze", <select style={inp} value={k.projekt_id || ""} onChange={(e) => u("projekt_id", e.target.value || null)}>
-          <option value="">— bez powiązania —</option>
-          {projekty.map((p) => <option key={p.id} value={p.id}>{p.nazwa}{p.aktywny === false ? " (zakończona)" : ""}</option>)}
+          <option value="">— bez powiązania (inwestycji jeszcze nie ma) —</option>
+          {projekty.map((p) => <option key={p.id} value={p.id} disabled={zajety(p.id)}>{p.nazwa}{p.aktywny === false ? " (zakończona)" : ""}{zajety(p.id) ? " — ma już kontrakt" : ""}</option>)}
         </select>, "2 1 280px")}
+      </div>
+      <div style={{ fontSize: 12, color: C.szary, marginTop: 6 }}>
+        {projektK
+          ? "Nazwa kontraktu jest pobierana z generatora i zmienia się razem z nazwą inwestycji."
+          : "Wpłata wyprzedza założenie inwestycji? Zapisz kontrakt pod nazwą roboczą — po wybraniu inwestycji nazwa zmieni się automatycznie na nazwę z generatora."}
       </div>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 12 }}>
         {pole("Wystawia FV", <select style={inp} value={k.strona} onChange={(e) => u("strona", e.target.value)}>{WPL_STRONY.map((s) => <option key={s}>{s}</option>)}</select>, "1 1 130px")}
@@ -7200,7 +7211,7 @@ function FormularzKontraktuWplywow({ kontrakt, projekty, osoby, onZapisz, onAnul
         Kontrakt rozliczony w 100% (ukrywany domyślnie na liście — odpowiednik „wyszarzonych” w dawnym pliku)
       </label>
       <div style={{ display: "flex", gap: 10, marginTop: 18, flexWrap: "wrap" }}>
-        <button style={btnPrimary} onClick={() => { if (!k.nazwa || !k.nazwa.trim()) { window.alert("Podaj nazwę kontraktu."); return; } onZapisz(k); }}>Zapisz kontrakt</button>
+        <button style={btnPrimary} onClick={() => { if (!projektK && (!k.nazwa || !k.nazwa.trim())) { window.alert("Podaj roboczą nazwę kontraktu albo wybierz inwestycję."); return; } onZapisz(projektK ? { ...k, nazwa: projektK.nazwa } : k); }}>Zapisz kontrakt</button>
         <button style={btnGhost} onClick={onAnuluj}>Anuluj</button>
         {kontrakt?.id && <button style={{ ...btnGhost, borderColor: C.czerwony, color: C.czerwony, marginLeft: "auto" }} onClick={() => onUsun(kontrakt)}>Usuń kontrakt</button>}
       </div>
@@ -7351,7 +7362,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
       if (filtr.moje && !jestPmKontraktu(k)) return false;
       if (filtr.alerty && !(k.pozycje || []).some((p) => wplAlert(p, k, dzis))) return false;
       if (q) {
-        const hay = [k.nazwa, projMap[k.projekt_id]?.nazwa, ...(k.pozycje || []).map((p) => `${p.nr_fv || ""} ${p.opis || ""}`)].join(" ").toLowerCase();
+        const hay = [k.nazwa, k.uwagi, ...(k.pozycje || []).map((p) => `${p.nr_fv || ""} ${p.opis || ""}`)].join(" ").toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -7367,7 +7378,8 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   const bladZapisu = (e) => {
     console.error(e);
     const m = String(e?.message || e);
-    pokazToast(/Księgowość|uprawnie|row-level|42501/i.test(m) ? "Brak uprawnień: dane faktury i wpływu uzupełnia Księgowość" : "Błąd zapisu: " + m);
+    pokazToast(/wplywy_kontrakty_projekt_uq|23505/i.test(m + (e?.code || "")) ? "Ta inwestycja ma już kontrakt — dodaj pozycje do istniejącego kontraktu"
+      : /Księgowość|uprawnie|row-level|42501/i.test(m) ? "Brak uprawnień: dane faktury i wpływu uzupełnia Księgowość" : "Błąd zapisu: " + m);
   };
 
   async function zapiszKontrakt(k) {
@@ -7432,6 +7444,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
 
         {edytowanyKontrakt && (
           <FormularzKontraktuWplywow kontrakt={edytowanyKontrakt} projekty={projekty} osoby={osoby}
+            zajeteProjekty={Object.fromEntries(kontrakty.filter((x) => x.projekt_id).map((x) => [x.projekt_id, x.id]))}
             onZapisz={zapiszKontrakt} onAnuluj={() => setEdytowanyKontrakt(null)} onUsun={usunKontrakt} />
         )}
 
@@ -7508,7 +7521,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                   <div style={{ flex: "1 1 260px", minWidth: 0 }}>
                     <div style={{ fontWeight: 800, fontSize: 15 }}>{k.nazwa}</div>
                     <div style={{ fontSize: 12, color: C.szary, marginTop: 2 }}>
-                      {k.strona} · {st.nazwa}{k.projekt_id && projMap[k.projekt_id] ? ` · inwestycja: ${projMap[k.projekt_id].nazwa}` : " · bez powiązania z inwestycją"}
+                      {k.strona} · {st.nazwa}{k.projekt_id ? "" : " · nazwa robocza — bez powiązania z inwestycją"}
                       {pmowieKontraktu(k).length > 0 && ` · PM: ${pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ")}`}
                     </div>
                   </div>

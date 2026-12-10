@@ -124,6 +124,12 @@ W macierzy tygodniowej każda pozycja trafia do jednej kategorii: wpływ (jeśli
 Tygodnie liczone wg ISO 8601 (poniedziałek–niedziela), więc numery mogą różnić się o 1 od
 `TYDZIEŃ.NUM(…;1)` ze starego pliku Excel.
 
+**Nazwa kontraktu = nazwa inwestycji.** Jedna inwestycja w generatorze to jeden kontrakt we wpływach.
+Kontrakt powiązany z inwestycją ma zawsze jej nazwę: ustawia ją baza (trigger), a zmiana nazwy inwestycji
+w generatorze przechodzi na kontrakt. Gdy wpłata wyprzedza założenie inwestycji, Księgowość zakłada kontrakt
+pod nazwą roboczą. Po wybraniu inwestycji w „Edytuj kontrakt” nazwa zmienia się sama. Nazwy z dawnego pliku
+Excel są w uwagach kontraktu, więc wyszukiwarka znajdzie kontrakt także po nazwisku klienta.
+
 ### Wdrożenie `supabase/wplywy.sql`
 
 Przed uruchomieniem sprawdź w SQL Editor stan bazy (bazowe DDL tabel `uzytkownicy`, `projekty`,
