@@ -1,0 +1,17 @@
+{
+  "name": "Abyard — Generator raportów i wpływów",
+  "short_name": "Abyard",
+  "description": "Raporty z budowy, harmonogram finansowy i wpływy od kontrahentów.",
+  "lang": "pl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4F2EE",
+  "theme_color": "#161512",
+  "icons": [
+    { "src": "ikona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "ikona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "ikona-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

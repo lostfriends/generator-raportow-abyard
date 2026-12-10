@@ -218,3 +218,15 @@ Klucz API **nie trafia do przeglądarki** — jest wyłącznie w sekretach Supab
 - Wersje zależności w `package.json` są **przypięte** (React 19.2.7, esbuild 0.28.1,
   @supabase/supabase-js 2.110.0), żeby build na Netlify był identyczny z lokalnym.
 - `NODE_VERSION = "20"` w `netlify.toml` zapewnia zgodne środowisko Node.
+
+## Telefon i instalacja jako aplikacja
+
+Aplikacja skaluje się na telefonach: zakładki są pod przyciskiem „☰”, dolny pasek formularza ma
+przyciski 2×2, a tabele transz i kalendarza wpływów wyświetlają się jako karty. Można ją zainstalować
+jak aplikację (PWA: `src/pwa/` — manifest, ikony, service worker; ikony generuje `scripts/ikony-pwa.py`):
+
+- **iPhone:** Safari → Udostępnij → „Do ekranu początkowego”,
+- **Android:** Chrome → menu ⋮ → „Zainstaluj aplikację” / „Dodaj do ekranu głównego”.
+
+Service worker działa w trybie „najpierw sieć”: po wdrożeniu zawsze ładuje się nowa wersja, a kopia
+z pamięci podręcznej służy tylko przy braku internetu. Danych z Supabase nie zapisuje.

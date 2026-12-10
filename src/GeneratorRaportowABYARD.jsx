@@ -1239,10 +1239,13 @@ const NawCtx = React.createContext({ onWplywy: null, ksiegowosc: false });
 
 function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashflow, onKoordynacja, onAdmin, onWyloguj }) {
   const { onWplywy, ksiegowosc } = React.useContext(NawCtx);
+  // Telefon: zakładki chowają się pod przyciskiem „☰ Menu” (CSS: .nav-mob-btn / .nav-lista).
+  const [menu, setMenu] = React.useState(false);
+  const etykiety = { form: "Generator", archiwum: "Archiwum raportów", cashflow: "Harmonogram finansowy", wplywy: "Wpływy od kontrahentów", "koordynacja-pm": "Kto co prowadzi", admin: "Panel admina" };
   const zakl = (kod, etykieta, onClick) => {
     const akt = aktywny === kod;
     return (
-      <button onClick={onClick}
+      <button onClick={() => { setMenu(false); onClick && onClick(); }}
         style={{ background: akt ? C.zolty : "transparent", color: akt ? "#161512" : "#CFCCC5",
           border: `1px solid ${akt ? C.zolty : "rgba(255,255,255,0.12)"}`, padding: "8px 13px", borderRadius: 4,
           fontWeight: akt ? 700 : 400, fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase",
@@ -1252,20 +1255,25 @@ function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashf
     );
   };
   return (
-    <header style={{ background: C.czarny, padding: 0, position: "sticky", top: 0, zIndex: 20 }}>
-      <div style={{ maxWidth: 1080, margin: "0 auto", padding: "14px 24px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+    <header className="nav-pasek" style={{ background: C.czarny, padding: 0, position: "sticky", top: 0, zIndex: 20 }}>
+      <div className="nav-wnetrze" style={{ maxWidth: 1080, margin: "0 auto", padding: "14px 24px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 2 }}>
           <span style={{ color: C.zolty, fontWeight: 800, fontSize: 26, letterSpacing: -0.5 }}>/</span>
           <span style={{ color: C.bialy, fontWeight: 800, fontSize: 24, letterSpacing: 0.5 }}>Abyard</span>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <button className="nav-mob-btn" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-label="Menu"
+          style={{ display: "none", alignItems: "center", gap: 8, background: "transparent", color: C.zolty, border: `1px solid ${C.zolty}`, borderRadius: 4, padding: "8px 12px", fontFamily: C.mono, fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", cursor: "pointer", maxWidth: "62vw" }}>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{etykiety[aktywny] || "Menu"}</span>
+          <span style={{ fontSize: 15, lineHeight: 1 }}>{menu ? "✕" : "☰"}</span>
+        </button>
+        <div className={`nav-lista${menu ? " otwarte" : ""}`} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           {!ksiegowosc && zakl("form", "Generator", onForm)}
           {!ksiegowosc && zakl("archiwum", "Archiwum raportów", onArchiwum)}
           {!ksiegowosc && onCashflow && zakl("cashflow", "Harmonogram finansowy", onCashflow)}
           {onWplywy && zakl("wplywy", "Wpływy od kontrahentów", onWplywy)}
           {onKoordynacja && zakl("koordynacja-pm", "Kto co prowadzi", onKoordynacja)}
           {!ksiegowosc && jestAdmin && zakl("admin", "Panel admina", onAdmin)}
-          <span style={{ color: "#8A867E", fontFamily: C.mono, fontSize: 11, display: "flex", alignItems: "center", gap: 8, marginLeft: 4 }}>
+          <span className="nav-email" style={{ color: "#8A867E", fontFamily: C.mono, fontSize: 11, display: "flex", alignItems: "center", gap: 8, marginLeft: 4 }}>
             {email}
             {jestAdmin && <span style={{ background: C.zolty, color: "#161512", fontWeight: 700, fontSize: 9, letterSpacing: "0.06em", padding: "2px 6px", borderRadius: 3 }}>ADMIN</span>}
             {ksiegowosc && <span style={{ background: C.zolty, color: "#161512", fontWeight: 700, fontSize: 9, letterSpacing: "0.06em", padding: "2px 6px", borderRadius: 3 }}>KSIĘGOWOŚĆ</span>}
@@ -3157,15 +3165,15 @@ export default function GeneratorRaportowABYARD() {
 
       {/* Dolny pasek akcji */}
       <footer style={{ position: "fixed", bottom: 0, left: 0, right: 0, background: C.bialy, borderTop: `1px solid ${C.linia}`, boxShadow: "0 -2px 10px rgba(0,0,0,0.05)", zIndex: 20 }}>
-        <div style={{ maxWidth: 1080, margin: "0 auto", padding: "14px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-          <span style={{ fontSize: 12, color: C.szary, maxWidth: 460, lineHeight: 1.45 }}>
+        <div className="stopka-wnetrze" style={{ maxWidth: 1080, margin: "0 auto", padding: "14px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <span className="stopka-info" style={{ fontSize: 12, color: C.szary, maxWidth: 460, lineHeight: 1.45 }}>
             {niezapisaneZmiany
               ? <><strong>Masz niezapisane zmiany.</strong> Zapisz raport, aby móc go wygenerować (inaczej pominiesz np. dodane zdjęcia).</>
               : zapisanyId
                 ? "Raport zapisany — możesz go wygenerować. Kolejny zapis nadpisze (aktualizacja)."
                 : <>Najpierw <strong>zapisz raport w bazie</strong> — dopiero wtedy odblokuje się „Generuj raport".</>}
           </span>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <div className="stopka-akcje" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button style={{ ...btnGhost, borderColor: C.linia, color: C.szary }} onClick={wyczyscFormularz} disabled={zapisywanie} title="Wyczyść widoczny formularz (i wersję roboczą). Zapisane raporty w bazie zostają.">
               Wyczyść
             </button>
@@ -3558,7 +3566,7 @@ function PanelAdmina({ pokazToast, email, onForm, onArchiwum, onCashflow, onKoor
                       <td style={{ padding: "10px 12px" }}>
                         <input type="text" defaultValue={u.imie_nazwisko || ""} placeholder="—"
                           onBlur={(e) => zapiszImie(u.id, e.target.value)}
-                          style={{ width: "100%", padding: "6px 8px", border: `1px solid ${C.linia}`, borderRadius: 6, fontSize: 13.5, background: "#FCFBF8" }} />
+                          style={{ width: "100%", minWidth: 170, padding: "6px 8px", border: `1px solid ${C.linia}`, borderRadius: 6, fontSize: 13.5, background: "#FCFBF8" }} />
                       </td>
                       <td style={{ padding: "10px 12px", color: C.szary, fontFamily: C.mono, fontSize: 11.5 }}>{u.email}</td>
                       <td style={{ padding: "10px 12px", textAlign: "center" }}>
@@ -6772,7 +6780,7 @@ function Sekcja({ tytul, children }) {
   return (
     <section style={card}>
       <div style={{ display: "flex", alignItems: "flex-end", gap: 12, marginBottom: 16 }}>
-        <div style={{ fontFamily: C.mono, fontSize: 12, letterSpacing: "0.13em", textTransform: "uppercase", color: C.zoltyDeep, whiteSpace: "nowrap" }}>
+        <div className="sekcja-tytul" style={{ fontFamily: C.mono, fontSize: 12, letterSpacing: "0.13em", textTransform: "uppercase", color: C.zoltyDeep, whiteSpace: "nowrap" }}>
           <span style={{ color: C.zolty, fontWeight: 700 }}>/ </span>{tytul}
         </div>
         <div style={{ flex: 1, height: 1, background: C.linia, marginBottom: 4 }} />
@@ -7251,24 +7259,24 @@ function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, nar
   if (edycja) {
     return (
       <tr style={{ background: C.zoltyJasny }}>
-        <td style={td}>{pole("lp", "number", 48, true)}</td>
-        <td style={td}>{pole("opis", "text", 170, true)}</td>
-        <td style={td}>{pole("nr_fv", "text", 130, ks)}</td>
-        <td style={td}>{pole("data_wystawienia", "date", 135, ks)}</td>
-        <td style={td}>{pole("termin_platnosci", "date", 135, true)}</td>
-        <td style={td}>{pole("netto", "number", 115, true)}
+        <td data-l="L.p." style={td}>{pole("lp", "number", 48, true)}</td>
+        <td className="wpl-szer" data-l="Opis" style={td}>{pole("opis", "text", 170, true)}</td>
+        <td data-l="Numer FV" style={td}>{pole("nr_fv", "text", 130, ks)}</td>
+        <td data-l="Data wystawienia" style={td}>{pole("data_wystawienia", "date", 135, ks)}</td>
+        <td data-l="Data płatności" style={td}>{pole("termin_platnosci", "date", 135, true)}</td>
+        <td data-l="Netto [zł]" style={td}>{pole("netto", "number", 115, true)}
           {ks && <select style={{ ...ci, width: 62, marginLeft: 4 }} value={d.stawka_vat ?? ""} onChange={(e) => u("stawka_vat", e.target.value === "" ? null : Number(e.target.value))} title="Stawka VAT">
             <option value="">{`${wplNum(kontrakt.stawka_vat) ?? 8}%`}</option>{[8, 23, 0].map((v) => <option key={v} value={v}>{v}%</option>)}
           </select>}
         </td>
-        <td style={{ ...td, textAlign: "right" }}>{ks ? pole("brutto", "number", 115, true) : <span title={`netto + VAT ${vat}%`}>{wplZl(wplNum(d.brutto), 2)}</span>}</td>
-        <td style={td}>
+        <td data-l="Brutto [zł]" style={{ ...td, textAlign: "right" }}>{ks ? pole("brutto", "number", 115, true) : <span title={`netto + VAT ${vat}%`}>{wplZl(wplNum(d.brutto), 2)}</span>}</td>
+        <td data-l="Zapłacono" style={td}>
           {ks
             ? <select style={{ ...ci, width: 72 }} value={d.status_zaplaty === "TAK" ? "TAK" : "NIE"} onChange={(e) => u("status_zaplaty", e.target.value)}><option>NIE</option><option>TAK</option></select>
             : <span style={{ color: C.szary2, fontSize: 12 }} title="Zaznacza Księgowość">🔒 NIE</span>}
         </td>
-        <td style={td}></td>
-        <td style={td}>
+        <td data-l="Zaawans." style={td}></td>
+        <td className="wpl-akcje" style={td}>
           <button style={{ ...miniBtn, background: C.zolty, borderColor: C.zolty, fontWeight: 700 }} onClick={async () => { const ok = await onZapisz(d); if (ok) setEdycja(false); }}>Zapisz</button>{" "}
           <button style={miniBtn} onClick={() => { if (nowa) onAnulujNowa(); else { setD(poz); setEdycja(false); } }}>Anuluj</button>
         </td>
@@ -7280,19 +7288,19 @@ function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, nar
   return (
     <tr style={{ background: czerw ? "#FBECEA" : undefined, color: wplZaplacona(poz) ? C.szary : C.czarny }}
       title={czerw ? `Nie zapłacono — ${poTerminie} dni po dacie płatności` : undefined}>
-      <td style={{ ...td, borderLeft: `4px solid ${czerw ? C.czerwony : "transparent"}` }}>{poz.lp ?? ""}</td>
-      <td style={{ ...td, whiteSpace: "normal", minWidth: 120 }}>{poz.opis || ""}</td>
-      <td style={td}>
+      <td data-l="L.p." style={{ ...td, borderLeft: `4px solid ${czerw ? C.czerwony : "transparent"}` }}>{poz.lp ?? ""}</td>
+      <td className="wpl-szer" data-l="Opis" style={{ ...td, whiteSpace: "normal", minWidth: 120 }}>{poz.opis || ""}</td>
+      <td data-l="Numer FV" style={td}>
         <span style={{ display: "inline-block", padding: "1px 7px", borderRadius: 10, fontSize: 11, fontWeight: 700, background: stan.tlo, color: stan.kolor, marginRight: 6 }}>{wplMaFv(poz) ? "FV" : "Prognoza"}</span>
         {wplMaFv(poz) ? poz.nr_fv : ""}
       </td>
-      <td style={td}>{fmtPL(poz.data_wystawienia) || "—"}</td>
-      <td style={{ ...td, fontWeight: czerw ? 700 : 500, color: czerw ? C.czerwony : undefined }}>{fmtPL(poz.termin_platnosci) || <span style={{ color: C.zoltyDeep, fontWeight: 700 }}>brak daty</span>}</td>
-      <td style={{ ...td, textAlign: "right" }}>{wplZl(wplNum(poz.netto), 2)}</td>
-      <td style={{ ...td, textAlign: "right", fontWeight: 600 }}>{wplZl(wplBrutto(poz, kontrakt), 2)}</td>
-      <td style={td}><Chip wariant={wplZaplacona(poz) ? "ok" : "neutral"}>{wplZaplacona(poz) ? "TAK" : "NIE"}</Chip></td>
-      <td style={{ ...td, textAlign: "right", color: C.szary, fontSize: 12 }}>{narastajaco == null ? "—" : `${Math.round(narastajaco * 100)}%`}</td>
-      <td style={td}>
+      <td data-l="Data wystawienia" style={td}>{fmtPL(poz.data_wystawienia) || "—"}</td>
+      <td data-l="Data płatności" style={{ ...td, fontWeight: czerw ? 700 : 500, color: czerw ? C.czerwony : undefined }}>{fmtPL(poz.termin_platnosci) || <span style={{ color: C.zoltyDeep, fontWeight: 700 }}>brak daty</span>}</td>
+      <td data-l="Netto [zł]" style={{ ...td, textAlign: "right" }}>{wplZl(wplNum(poz.netto), 2)}</td>
+      <td data-l="Brutto [zł]" style={{ ...td, textAlign: "right", fontWeight: 600 }}>{wplZl(wplBrutto(poz, kontrakt), 2)}</td>
+      <td data-l="Zapłacono" style={td}><Chip wariant={wplZaplacona(poz) ? "ok" : "neutral"}>{wplZaplacona(poz) ? "TAK" : "NIE"}</Chip></td>
+      <td data-l="Zaawans." style={{ ...td, textAlign: "right", color: C.szary, fontSize: 12 }}>{narastajaco == null ? "—" : `${Math.round(narastajaco * 100)}%`}</td>
+      <td className="wpl-akcje" style={td}>
         {mozeEdytowac && <button style={{ ...miniBtn, fontWeight: 700, borderColor: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor, color: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor }}
           onClick={() => setEdycja(true)} title={ks ? "Edytuj pozycję" : "Zmień prognozę"}>{ks ? "Edytuj" : "✎ Zmień prognozę"}</button>}{" "}
         {mozeEdytowac && <button style={{ ...miniBtn, color: C.czerwony }} onClick={() => onUsun(poz)} title="Usuń pozycję">✕</button>}{" "}
@@ -7341,7 +7349,7 @@ function KalendarzWplywow({ kontrakty, dzis, osobyMap, pmowieKontraktu, onOtworz
         <div style={{ fontWeight: 800, fontSize: 15 }}>{wplZl(g.suma)} zł <span style={{ fontSize: 11, fontWeight: 500, color: C.szary }}>brutto · {g.poz.length} poz.</span></div>
       </div>
       <div className="tabela-scroll-own" style={{ overflowX: "auto", padding: "0 16px 10px" }}>
-        <table style={{ borderCollapse: "collapse", width: "100%" }}>
+        <table className="wpl-karty" style={{ borderCollapse: "collapse", width: "100%" }}>
           <thead><tr><th style={th}>Data płatności</th><th style={th}>Kontrakt</th><th style={th}>Co</th><th style={{ ...th, textAlign: "right" }}>Brutto</th><th style={th}>PM</th><th style={th}>Kto teraz działa</th></tr></thead>
           <tbody>
             {g.poz.map(({ k, p, data, kwota }) => {
@@ -7353,12 +7361,12 @@ function KalendarzWplywow({ kontrakty, dzis, osobyMap, pmowieKontraktu, onOtworz
               const K = WPL_KTO[kto];
               return (
                 <tr key={p.id} style={{ background: dni != null && dni < 0 ? "#FBECEA" : undefined }}>
-                  <td style={{ ...td, whiteSpace: "nowrap", fontFamily: C.mono }}>{data ? `${WPL_DNI_TYG[new Date(data + "T00:00:00Z").getUTCDay()]} ${fmtPL(data)}` : "—"}</td>
-                  <td style={td}><a href="#" onClick={(e) => { e.preventDefault(); onOtworz(k); }} style={{ color: C.czarny, fontWeight: 700 }}>{k.nazwa}</a></td>
-                  <td style={td}><span style={{ fontWeight: 700, color: fv ? WPL_STAN.fv.kolor : WPL_STAN.prognoza.kolor }}>{fv ? `FV ${p.nr_fv}` : "Prognoza"}</span>{p.opis ? <span style={{ color: C.szary }}> · {p.opis}</span> : null}</td>
-                  <td style={{ ...td, textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{wplZl(kwota, 2)} zł</td>
-                  <td style={{ ...td, fontSize: 12, color: C.szary }}>{pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ") || "—"}</td>
-                  <td style={{ ...td, fontSize: 12 }}><span style={{ display: "inline-block", padding: "1px 7px", borderRadius: 10, background: K.tlo, color: K.kolor, fontWeight: 800, fontSize: 11, marginRight: 6, border: `1px solid ${K.kolor}` }}>{K.nazwa}</span><span style={{ color: C.szary }}>{co}</span></td>
+                  <td data-l="Data płatności" style={{ ...td, whiteSpace: "nowrap", fontFamily: C.mono }}>{data ? `${WPL_DNI_TYG[new Date(data + "T00:00:00Z").getUTCDay()]} ${fmtPL(data)}` : "—"}</td>
+                  <td className="wpl-szer" data-l="Kontrakt" style={td}><a href="#" onClick={(e) => { e.preventDefault(); onOtworz(k); }} style={{ color: C.czarny, fontWeight: 700 }}>{k.nazwa}</a></td>
+                  <td data-l="Co" style={td}><span style={{ fontWeight: 700, color: fv ? WPL_STAN.fv.kolor : WPL_STAN.prognoza.kolor }}>{fv ? `FV ${p.nr_fv}` : "Prognoza"}</span>{p.opis ? <span style={{ color: C.szary }}> · {p.opis}</span> : null}</td>
+                  <td data-l="Brutto" style={{ ...td, textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{wplZl(kwota, 2)} zł</td>
+                  <td data-l="PM" style={{ ...td, fontSize: 12, color: C.szary }}>{pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ") || "—"}</td>
+                  <td className="wpl-szer" data-l="Kto teraz działa" style={{ ...td, fontSize: 12 }}><span style={{ display: "inline-block", padding: "1px 7px", borderRadius: 10, background: K.tlo, color: K.kolor, fontWeight: 800, fontSize: 11, marginRight: 6, border: `1px solid ${K.kolor}` }}>{K.nazwa}</span><span style={{ color: C.szary }}>{co}</span></td>
                 </tr>
               );
             })}
@@ -7583,7 +7591,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
               return (
                 <section key={k.id} style={{ ...card, padding: 0, overflow: "hidden", opacity: k.rozliczony ? 0.7 : 1 }}>
                   <div onClick={() => setRozwiniete((r) => ({ ...r, [k.id]: !r[k.id] }))}
-                    style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 18px", cursor: "pointer", borderLeft: `8px solid ${st.kolor}`, flexWrap: "wrap" }}>
+                    className="wpl-kontrakt-nagl" style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 18px", cursor: "pointer", borderLeft: `8px solid ${st.kolor}`, flexWrap: "wrap" }}>
                     <span style={{ fontFamily: C.mono, color: C.szary }}>{otw ? "▾" : "▸"}</span>
                     <div style={{ flex: "1 1 260px", minWidth: 0 }}>
                       <div style={{ fontWeight: 800, fontSize: 15 }}>{k.nazwa}</div>
@@ -7592,7 +7600,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                         {pmowieKontraktu(k).length > 0 && ` · PM: ${pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ")}`}
                       </div>
                     </div>
-                    <div style={{ textAlign: "right", fontSize: 12, color: C.szary, lineHeight: 1.5 }}>
+                    <div className="wpl-kwoty" style={{ textAlign: "right", fontSize: 12, color: C.szary, lineHeight: 1.5 }}>
                       <div>Wartość netto: <strong style={{ color: C.czarny }}>{wplZl(ps.wartNetto)} zł</strong></div>
                       <div>Wpłynęło: <strong style={{ color: C.zielony }}>{wplZl(ps.zaplacono)} zł</strong>{ps.procZaplacono == null ? "" : ` (${Math.round(ps.procZaplacono * 100)}%)`} · pozostało: <strong style={{ color: C.czarny }}>{wplZl(ps.pozostalo)} zł</strong> <span title="Kwoty brutto; pozostało = wartość kontraktu brutto − wpłynęło">brutto</span></div>
                     </div>
@@ -7610,7 +7618,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                       {al.brakPrognozy && <div style={{ fontSize: 12.5, color: C.zoltyDeep, background: C.zoltyJasny, border: `1px solid ${C.zolty}`, borderRadius: 6, padding: "7px 10px", margin: "0 0 8px" }}>⚠ {al.brakPrognozy}</div>}
                       {k.uwagi && <div style={{ fontSize: 12.5, color: C.szary, margin: "0 0 8px" }}>Uwagi: {k.uwagi}</div>}
                       <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
-                        <table style={{ borderCollapse: "collapse", width: "100%" }}>
+                        <table className="wpl-karty" style={{ borderCollapse: "collapse", width: "100%" }}>
                           <thead><tr>
                             {kol("L.p.")}{kol("Opis", "pm")}{kol("Numer FV", "ks")}{kol("Data wystawienia", "ks")}{kol("Data płatności", "pmks")}
                             {kol("Netto [zł]", "pmks", true)}{kol("Brutto [zł]", "auto", true)}{kol("Zapłacono", "ks")}{kol("Zaawans.", null, true)}
@@ -7707,13 +7715,43 @@ const globalCSS = `
   button:disabled { opacity: 0.4; cursor: not-allowed; }
   @keyframes ai-obrot { to { transform: rotate(360deg); } }
   .ai-kolko { animation: ai-obrot 0.8s linear infinite; }
+  /* Aplikacja zainstalowana (PWA) na iPhonie z notchem: odsuń pasek od krawędzi. */
+  .nav-pasek { padding-top: env(safe-area-inset-top) !important; }
+  footer { padding-bottom: env(safe-area-inset-bottom); }
   @media screen and (max-width: 640px) {
-    footer > div { flex-direction: column; align-items: stretch !important; }
-    footer button { width: 100%; }
-    /* Dolny pasek akcji formularza układa się w kolumnę (przyciski pełnej szerokości),
-       więc jest znacznie wyższy niż na desktopie. Rezerwujemy więcej miejsca na dole
-       formularza, aby ostatnia karta nie chowała się pod przyklejonym paskiem. */
-    .ekran-formularz { padding-bottom: 260px !important; }
+    /* --- Telefon: pasek nawigacji — logo + „☰ Menu”, zakładki w rozwijanej liście --- */
+    .nav-wnetrze { padding: 10px 14px !important; flex-wrap: wrap !important; }
+    .nav-mob-btn { display: flex !important; }
+    .nav-lista { display: none !important; width: 100%; flex-direction: column; align-items: stretch !important; gap: 6px !important; padding: 4px 0 6px; }
+    .nav-lista.otwarte { display: flex !important; }
+    .nav-lista > button { width: 100%; text-align: left; padding: 12px 14px !important; font-size: 12px !important; }
+    .nav-email { margin: 6px 0 2px !important; flex-wrap: wrap; word-break: break-all; }
+    /* --- Treść: mniejsze marginesy, iOS nie powiększa ekranu przy polach (16px) --- */
+    .sekcja-tytul { white-space: normal !important; letter-spacing: 0.08em !important; }
+    section[style*="padding: 22px"] { padding: 16px 14px !important; }
+    main input[placeholder^="Szukaj"] { width: 100% !important; }
+    main { padding-left: 12px !important; padding-right: 12px !important; padding-top: 18px !important; }
+    input, select, textarea { font-size: 16px !important; }
+    /* --- Dolny pasek formularza: krótka informacja + przyciski 2×2 zamiast 4 w kolumnie --- */
+    .stopka-wnetrze { flex-direction: column; align-items: stretch !important; padding: 8px 10px !important; gap: 6px !important; }
+    .stopka-info { font-size: 11px !important; max-width: none !important; line-height: 1.35 !important; }
+    .stopka-akcje { display: grid !important; grid-template-columns: 1fr 1fr; gap: 6px !important; }
+    .stopka-akcje button { width: 100%; padding: 10px 6px !important; font-size: 13px !important; }
+    .ekran-formularz { padding-bottom: 190px !important; }
+    /* --- Wpływy: nagłówek kontraktu w kolumnie, kwoty do lewej --- */
+    .wpl-kontrakt-nagl { padding: 12px 12px !important; gap: 8px !important; }
+    .wpl-kwoty { text-align: left !important; width: 100%; }
+    /* --- Wpływy: tabele transz i kalendarza jako karty (bez przewijania w bok) --- */
+    table.wpl-karty, .tabela-scroll-own table.wpl-karty { display: block !important; width: 100% !important; max-width: 100%; overflow: visible; }
+    table.wpl-karty thead { display: none; }
+    table.wpl-karty tbody { display: block; }
+    table.wpl-karty tr { display: grid !important; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 10px 8px; border-bottom: 1px solid #E5E1D8; }
+    table.wpl-karty td { display: block; border: none !important; padding: 0 !important; white-space: normal !important; text-align: left !important; min-width: 0 !important; position: static !important; }
+    table.wpl-karty td[data-l]::before { content: attr(data-l); display: block; font-family: ${C.mono}; font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: #8A867E; margin-bottom: 2px; }
+    table.wpl-karty td.wpl-szer, table.wpl-karty td.wpl-akcje { grid-column: 1 / -1; }
+    table.wpl-karty td:empty { display: none; }
+    table.wpl-karty td input, table.wpl-karty td select { width: 100% !important; margin-left: 0 !important; margin-top: 4px; }
+    table.wpl-karty td.wpl-akcje button { padding: 9px 12px !important; }
     /* Szerokie tabele na telefonie: własne poziome przewijanie zamiast rozpychania strony.
        Tylko ekran (screen) i wąski — laptop oraz druk PDF nietknięte.
        display:block daje przewijanie; width:max-content wymusza, by tabela nie ściskała

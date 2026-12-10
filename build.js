@@ -55,6 +55,9 @@ async function main() {
     fs.copyFileSync(path.join("src/fonts", f), path.join(FONTS_DIR, f));
   }
 
+  // Krok 1d — PWA: manifest, ikony i service worker (instalacja jako aplikacja na telefonie).
+  for (const f of fs.readdirSync("src/pwa")) fs.copyFileSync(path.join("src/pwa", f), path.join(OUT_DIR, f));
+
   const fontFace = `
 <style>
 @font-face{font-family:'Roboto';font-weight:400;font-style:normal;font-display:swap;src:url('fonts/Roboto-Regular.ttf') format('truetype');}
@@ -72,7 +75,15 @@ async function main() {
 <html lang="pl">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#161512" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<meta name="apple-mobile-web-app-title" content="Abyard" />
 <title>Generator raportów z budowy ABYARD</title>${fontFace}
 </head>
 <body>
