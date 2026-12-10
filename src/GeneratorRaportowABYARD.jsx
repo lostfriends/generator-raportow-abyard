@@ -7011,8 +7011,11 @@ function wplPodsumowanieKontraktu(k) {
     const b = wplBrutto(p, k) || 0;
     if (wplZaplacona(p)) zaplacono += b; else doZaplaty += b;
   }
+  // pozostało = wartość brutto − wpłynęło; część ma już transze (FV/prognozy), reszta nie.
+  const pozostalo = Math.max(0, wartBrutto - zaplacono);
+  const bezTranszy = Math.max(0, pozostalo - doZaplaty);
   return {
-    wartNetto, wartBrutto, zaplacono, doZaplaty,
+    wartNetto, wartBrutto, zaplacono, doZaplaty, pozostalo, wTranszach: doZaplaty, bezTranszy,
     procZaplacono: wartBrutto ? zaplacono / wartBrutto : null,
     doRozliczenia: !k.rozliczony && wartBrutto > 0 && zaplacono >= wartBrutto - 1,
   };
@@ -7591,7 +7594,12 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                     </div>
                     <div style={{ textAlign: "right", fontSize: 12, color: C.szary, lineHeight: 1.5 }}>
                       <div>Wartość netto: <strong style={{ color: C.czarny }}>{wplZl(ps.wartNetto)} zł</strong></div>
-                      <div>Zapłacono: <strong style={{ color: C.zielony }}>{ps.procZaplacono == null ? "—" : `${Math.round(ps.procZaplacono * 100)}%`}</strong> · do zapłaty: <strong style={{ color: C.czarny }}>{wplZl(ps.doZaplaty)} zł</strong></div>
+                      <div>Wpłynęło: <strong style={{ color: C.zielony }}>{ps.procZaplacono == null ? "—" : `${Math.round(ps.procZaplacono * 100)}%`}</strong> · pozostało: <strong style={{ color: C.czarny }}>{wplZl(ps.pozostalo)} zł</strong> brutto</div>
+                      {ps.pozostalo >= 1 && (
+                        <div>w transzach: <strong style={{ color: C.czarny }}>{wplZl(ps.wTranszach)} zł</strong>
+                          {ps.bezTranszy >= 1 && <> · <span title="Część wartości kontraktu bez zaplanowanej transzy — PM: dodaj prognozę" style={{ color: C.zoltyDeep, fontWeight: 700 }}>bez transzy: {wplZl(ps.bezTranszy)} zł</span></>}
+                        </div>
+                      )}
                     </div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       {al.liczbaPoTerminie > 0 && <Chip wariant="warn" title="Niezapłacone transze z minioną datą płatności">{al.liczbaPoTerminie} po terminie</Chip>}
