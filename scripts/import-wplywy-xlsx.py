@@ -9,7 +9,7 @@ Etap 1 (bez --mapowanie): czyta Excel i zapisuje do katalogu wyjściowego
 Etap 2 (z --mapowanie poprawiony.csv): dodatkowo import_wplywy.sql do wklejenia w SQL Editor.
 
 Wejście pomocnicze (eksport z SQL Editor → CSV):
-  --projekty: select id, nazwa from projekty;            (kolumny: id, nazwa)
+  --projekty: select id, nazwa, aktywny from projekty;   (kolumny: id, nazwa, aktywny)
   --osoby:    select id, email, imie_nazwisko from uzytkownicy;
 
 Zasady interpretacji (zgodne z mailami K. Darula z 25.11 i 07.12.2026):
@@ -19,7 +19,8 @@ Zasady interpretacji (zgodne z mailami K. Darula z 25.11 i 07.12.2026):
   - Status: kolor wypełnienia nagłówka wg arkusza „DANE LEGENDA”; szare tło (motyw 0) nie jest w legendzie —
     wtedy kolor z kolumny F albo „podpisany” (do przejrzenia).
   - Rozliczony („wyszarzony”): szara czcionka nagłówka (motyw 0, odcień −25%) albo ukryty wiersz.
-    Sprawdzane: czy wszystkie pozycje mają TAK. Rozliczone są domyślnie pomijane (pomin = 1 w mapowaniu).
+    Sprawdzane: czy wszystkie pozycje mają TAK. Rozliczone są pomijane (pomin = 1), chyba że
+    pasują do inwestycji wciąż aktywnej w generatorze (projekty.aktywny).
   - Kontrakty niemieckie (DE …, URBAQUELL, URBAGERMANY) są pomijane.
 
 Wymaga: openpyxl. Uruchamiaj z -I, plik wejściowy podawaj jako argument.
@@ -233,6 +234,10 @@ def wczytaj(sciezka):
     return kontrakty, anomalie, legenda_pm
 
 
+def aktywny(projekt):
+    return str(projekt.get("aktywny", "")).strip().lower() in ("t", "true", "1", "tak")
+
+
 def kandydaci(nazwa, projekty):
     n = norm(nazwa)
     wyn = []
@@ -298,7 +303,8 @@ def main():
                         *[f"{c[1]['nazwa']} ({c[0]}) {c[1]['id']}" for c in kand[1:3]], *[""] * (2 - len(kand[1:3])),
                         k["strona"], k["status"], int(k["rozliczony"]), (o or {}).get("email", ""),
                         "/".join(sorted(k["pm_inicjaly"])) + (f" = {o['imie_nazwisko']}" if o else ""),
-                        k["wartosc_netto"] or "", len(k["pozycje"]), int(k["rozliczony"])])
+                        k["wartosc_netto"] or "", len(k["pozycje"]),
+                        int(k["rozliczony"] and not (best and aktywny(best[1])))])
 
     with open(os.path.join(a.wyjscie, "raport_anomalii.csv"), "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["wiersz", "kontrakt", "rodzaj", "opis"], delimiter=";")
