@@ -11,10 +11,10 @@
 --
 --  Role (`uzytkownicy.rola`):
 --   - admin       — wszystko,
---   - pm          — widzi wszystkie kontrakty; edytuje WYŁĄCZNIE prognozę
---                   wpływu (data, kwota) na kontraktach swoich inwestycji
---                   (tabela `przypisania`) lub gdzie jest wpisany jako PM,
---                   do momentu oznaczenia pozycji jako zapłaconej,
+--   - pm          — widzi wszystkie kontrakty; na kontraktach swoich inwestycji
+--                   (tabela `przypisania`) lub gdzie jest wpisany jako PM
+--                   dodaje/zmienia/usuwa WYŁĄCZNIE transze bez numeru FV
+--                   i niezapłacone (prognozy: data płatności + kwota netto),
 --   - ksiegowosc  — prowadzi kontrakty, faktury i wpływy; NIE MA dostępu do
 --                   raportów, archiwum ani udostępnień (polityki RESTRICTIVE),
 --   - oczekuje    — nowe konto po rejestracji; brak dostępu do czegokolwiek,
@@ -23,7 +23,9 @@
 --
 --  Tabele:
 --   1. wplywy_kontrakty — kontrakt (nagłówek z pliku „CASH FLOW WPŁYWY Z FV”),
---   2. wplywy_pozycje   — transza / FV: prognoza (PM) | faktura | wpływ (Księgowość),
+--   2. wplywy_pozycje   — transza „jak w Excelu”: jedna data płatności + kwota;
+--                         pusty nr FV = prognoza PM, nr FV = faktura (Księgowość),
+--                         Zapłacono TAK/NIE (TAK: data płatności = data wpływu),
 --   3. wplywy_historia  — audyt każdej zmiany (trigger).
 -- ============================================================================
 
@@ -139,20 +141,14 @@ create table if not exists public.wplywy_pozycje (
   kontrakt_id      uuid not null references public.wplywy_kontrakty(id) on delete cascade,
   lp               integer,
   opis             text,
-  -- Prognoza wpływu (PM)
-  prognoza_data    date,
-  prognoza_netto   numeric(14,2),
-  -- Faktura (Księgowość)
+  -- Pusty nr_fv = prognoza PM; nr_fv / data_wystawienia / status_zaplaty — Księgowość.
   nr_fv            text,
   data_wystawienia date,
-  termin_platnosci date,
+  termin_platnosci date,             -- data płatności (prognozowana albo z FV)
   netto            numeric(14,2),
   stawka_vat       numeric(5,2),
   brutto           numeric(14,2),
-  -- Wpływ (Księgowość)
-  status_zaplaty   text not null default 'NIE' check (status_zaplaty in ('NIE', 'CZESC', 'TAK')),
-  kwota_wplywu     numeric(14,2),
-  data_wplywu      date,
+  status_zaplaty   text not null default 'NIE' check (status_zaplaty in ('NIE', 'TAK')),
   utworzono        timestamptz not null default now(),
   zaktualizowano   timestamptz not null default now(),
   zaktualizowal    uuid
@@ -205,35 +201,30 @@ drop trigger if exists wplywy_pozycje_znacznik on public.wplywy_pozycje;
 create trigger wplywy_pozycje_znacznik before insert or update on public.wplywy_pozycje
   for each row execute function public.wplywy_znacznik();
 
--- Strażnik: RLS nie ogranicza kolumn, więc pola Faktury i Wpływu pilnujemy tu.
--- PM może ustawić/zmienić wyłącznie: lp, opis, prognoza_data, prognoza_netto.
+-- Strażnik: RLS nie ogranicza kolumn, więc uprawnienia PM pilnujemy tu.
+-- PM: tylko transze bez FV i niezapłacone; nie wpisuje nr FV, daty wystawienia
+-- ani zapłaty; brutto zawsze liczone z netto i VAT.
 create or replace function public.wplywy_pozycje_straznik()
 returns trigger language plpgsql as $$
+declare vat numeric;
 begin
-  -- auth.uid() is null: SQL Editor / service_role (np. jednorazowy import). Klient anon i tak nie przejdzie RLS.
+  -- auth.uid() is null: SQL Editor / service_role (np. jednorazowy import).
   if auth.uid() is null or public.moze_ksiegowac() then
     return new;
   end if;
-  if tg_op = 'INSERT' then
-    if new.nr_fv is not null or new.data_wystawienia is not null or new.termin_platnosci is not null
-       or new.netto is not null or new.stawka_vat is not null or new.brutto is not null
-       or new.status_zaplaty <> 'NIE' or new.kwota_wplywu is not null or new.data_wplywu is not null then
-      raise exception 'Dane faktury i wpływu uzupełnia Księgowość' using errcode = '42501';
+  if tg_op = 'UPDATE' then
+    if coalesce(old.nr_fv, '') <> '' or old.status_zaplaty <> 'NIE' then
+      raise exception 'Pozycja ma już fakturę lub jest zapłacona — zmiany wprowadza Księgowość' using errcode = '42501';
     end if;
-  else
-    if new.kontrakt_id      is distinct from old.kontrakt_id
-       or new.nr_fv            is distinct from old.nr_fv
-       or new.data_wystawienia is distinct from old.data_wystawienia
-       or new.termin_platnosci is distinct from old.termin_platnosci
-       or new.netto            is distinct from old.netto
-       or new.stawka_vat       is distinct from old.stawka_vat
-       or new.brutto           is distinct from old.brutto
-       or new.status_zaplaty   is distinct from old.status_zaplaty
-       or new.kwota_wplywu     is distinct from old.kwota_wplywu
-       or new.data_wplywu      is distinct from old.data_wplywu then
-      raise exception 'Dane faktury i wpływu uzupełnia Księgowość' using errcode = '42501';
+    if new.kontrakt_id is distinct from old.kontrakt_id then
+      raise exception 'Nie można przenieść pozycji do innego kontraktu' using errcode = '42501';
     end if;
   end if;
+  if coalesce(new.nr_fv, '') <> '' or new.data_wystawienia is not null or new.status_zaplaty <> 'NIE' then
+    raise exception 'Numer FV, datę wystawienia i zapłatę uzupełnia Księgowość' using errcode = '42501';
+  end if;
+  select coalesce(new.stawka_vat, k.stawka_vat, 8) into vat from public.wplywy_kontrakty k where k.id = new.kontrakt_id;
+  new.brutto := case when new.netto is null then null else round(new.netto * (1 + vat / 100), 2) end;
   return new;
 end $$;
 
@@ -297,7 +288,7 @@ create policy wp_update on public.wplywy_pozycje for update to authenticated
 drop policy if exists wp_delete on public.wplywy_pozycje;
 create policy wp_delete on public.wplywy_pozycje for delete to authenticated
   using (public.moze_ksiegowac()
-         or (public.jest_pm_kontraktu(kontrakt_id) and nr_fv is null and status_zaplaty = 'NIE'));
+         or (public.jest_pm_kontraktu(kontrakt_id) and coalesce(nr_fv, '') = '' and status_zaplaty = 'NIE'));
 
 drop policy if exists wh_select on public.wplywy_historia;
 create policy wh_select on public.wplywy_historia for select to authenticated
@@ -387,3 +378,20 @@ end $$;
 drop trigger if exists projekty_nazwa_do_wplywow on public.projekty;
 create trigger projekty_nazwa_do_wplywow after update of nazwa on public.projekty
   for each row execute function public.projekty_nazwa_do_wplywow();
+
+-- ----------------------------------------------------------------------------
+-- 8. Model „jak w Excelu” (grudzień 2026) — sprzątanie starych kolumn.
+--    URUCHAMIAĆ DOPIERO PO WDROŻENIU aplikacji z nowym modułem Wpływy
+--    (stara wersja UI zapisywała prognoza_data / prognoza_netto).
+--    Dane prognoz zostały wcześniej przepisane do termin_platnosci / netto.
+-- ----------------------------------------------------------------------------
+drop trigger if exists wplywy_pozycje_a_sync on public.wplywy_pozycje;
+drop function if exists public.wplywy_pozycje_sync_prognozy();
+alter table public.wplywy_pozycje drop column if exists prognoza_data;
+alter table public.wplywy_pozycje drop column if exists prognoza_netto;
+alter table public.wplywy_pozycje drop column if exists kwota_wplywu;
+alter table public.wplywy_pozycje drop column if exists data_wplywu;
+update public.wplywy_pozycje set status_zaplaty = 'NIE' where status_zaplaty not in ('NIE', 'TAK');
+alter table public.wplywy_pozycje drop constraint if exists wplywy_pozycje_status_zaplaty_check;
+alter table public.wplywy_pozycje add constraint wplywy_pozycje_status_zaplaty_check
+  check (status_zaplaty in ('NIE', 'TAK'));

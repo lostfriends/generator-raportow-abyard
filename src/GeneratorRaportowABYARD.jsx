@@ -1263,7 +1263,7 @@ function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashf
           {!ksiegowosc && zakl("archiwum", "Archiwum raportów", onArchiwum)}
           {!ksiegowosc && onCashflow && zakl("cashflow", "Harmonogram finansowy", onCashflow)}
           {onWplywy && zakl("wplywy", "Wpływy od kontrahentów", onWplywy)}
-          {!ksiegowosc && onKoordynacja && zakl("koordynacja-pm", "Kto co prowadzi", onKoordynacja)}
+          {onKoordynacja && zakl("koordynacja-pm", "Kto co prowadzi", onKoordynacja)}
           {!ksiegowosc && jestAdmin && zakl("admin", "Panel admina", onAdmin)}
           <span style={{ color: "#8A867E", fontFamily: C.mono, fontSize: 11, display: "flex", alignItems: "center", gap: 8, marginLeft: 4 }}>
             {email}
@@ -1849,7 +1849,7 @@ export default function GeneratorRaportowABYARD() {
         const p = await mojProfil();
         setProfil(p);
         if (czekaNaRole(p)) return;                            // konto bez roli: nic nie wczytujemy
-        if (jestKsiegowosc(p)) { setWidok("wplywy"); return; } // Księgowość: tylko wpływy
+        if (jestKsiegowosc(p)) { setWidok("wplywy"); return; } // Księgowość: wpływy (+ „Kto co prowadzi”)
         const przyp = await listaPrzypisan();
         const moje = przyp.filter((x) => x.uzytkownik === p.id);
         setMojePrzypisania(moje);
@@ -2627,10 +2627,10 @@ export default function GeneratorRaportowABYARD() {
   const wylogujIStart = async () => { await wyloguj(); setWidok("form"); };
 
   // ==========================================================================
-  //  WPŁYWY OD KONTRAHENTÓW — dla wszystkich ról; dla Księgowości JEDYNY widok
-  //  (każda inna wartość `widok` jest tu przekierowywana).
+  //  WPŁYWY OD KONTRAHENTÓW — dla wszystkich ról. Księgowość widzi wyłącznie
+  //  Wpływy i „Kto co prowadzi” (każda inna wartość `widok` jest tu przekierowywana).
   // ==========================================================================
-  if (ksiegowosc || widok === "wplywy") {
+  if ((ksiegowosc && widok !== "koordynacja-pm") || widok === "wplywy") {
     return opakuj(
       <WidokWplywy
         profil={profil}
@@ -6937,41 +6937,47 @@ function RichEdytor({ value, onChange, placeholder, minHeight = 84, poleAI }) {
 
 /* ---------- Style --------------------------------------------------------- */
 /* ============================================================================
-   WPŁYWY OD KONTRAHENTÓW — faktury i zapłaty kontrahentów + prognozy wpływów PM.
+   WPŁYWY OD KONTRAHENTÓW — model „jak w Excelu” (dawny plik „CASH FLOW WPŁYWY Z FV”).
    NIE MYLIĆ z „Harmonogramem finansowym” (rozkład wartości robót z raportów).
    ----------------------------------------------------------------------------
+   Jedna transza = jeden wiersz: data płatności + kwota netto/brutto.
+     • bez numeru FV  → PROGNOZA PM-a (data i kwota spodziewanej zapłaty),
+     • z numerem FV   → FAKTURA (Księgowość wpisuje nr, datę wystawienia,
+                        datę płatności i kwotę wg FV),
+     • Zapłacono TAK  → pieniądze wpłynęły (data płatności = data wpływu).
    Uprawnienia egzekwuje baza (supabase/wplywy.sql) — UI tylko je odzwierciedla:
-     PM          — prognoza wpływu (data, kwota netto, opis) na kontraktach swoich
-                   inwestycji, do chwili oznaczenia pozycji jako zapłaconej,
-     Księgowość  — kontrakty, faktury, wpływy (+ historia zmian),
+     PM          — transze bez FV i niezapłacone, na kontraktach swoich inwestycji,
+     Księgowość  — wszystko (kontrakty, FV, zapłaty, historia zmian),
      Admin       — jak Księgowość.
 ============================================================================ */
 
 const WPL_STATUS = {
-  wewnetrzny: { nazwa: "Kontrakt wewnętrzny", kolor: "#C5E0B4" },
-  niepodpisany_szansa: { nazwa: "Niepodpisany – wysoka szansa", kolor: "#FFC000" },
-  podpisany: { nazwa: "Podpisany", kolor: "#E9EDF3" },
-  podpisany_pnb: { nazwa: "Podpisany – oczekiwanie na PnB", kolor: "#00B0F0" },
+  wewnetrzny: { nazwa: "Kontrakt wewnętrzny", kolor: "#C5E0B4", xl: [STYLE.KONTR_WEWN, STYLE.KONTR_WEWN_ZL] },
+  niepodpisany_szansa: { nazwa: "Niepodpisany – wysoka szansa", kolor: "#FFC000", xl: [STYLE.KONTR_NIEPODP, STYLE.KONTR_NIEPODP_ZL] },
+  podpisany: { nazwa: "Podpisany", kolor: "#E9EDF3", xl: [STYLE.KONTR_PODPISANY, STYLE.KONTR_PODPISANY_ZL] },
+  podpisany_pnb: { nazwa: "Podpisany – oczekuje na PnB", kolor: "#00B0F0", xl: [STYLE.KONTR_PNB, STYLE.KONTR_PNB_ZL] },
 };
 const WPL_STRONY = ["ABYARD", "MABUDO", "URBA"];
-const WPL_ZAPLATA = { NIE: "Nie", CZESC: "Częściowo", TAK: "Tak" };
-const WPL_RODZAJ = {
-  wplyw: { nazwa: "Wpłynęło", kolor: C.zielony, tlo: "#E6F3EA" },
-  naleznosc: { nazwa: "Wpływ z FV (oczekiwany)", kolor: "#B9791A", tlo: "#FBF0DC" },
-  prognoza: { nazwa: "Prognoza wpływu (bez FV)", kolor: C.szary, tlo: C.jasny },
-};
 const WPL_TYGODNIE = 26;
-const WPL_SLOWNIK = [
-  ["Prognoza wpływu", "spodziewana data i kwota zapłaty kontrahenta za transzę/FV — wpisuje PM"],
-  ["Wpływ z FV", "oczekiwany wpływ za wystawioną fakturę — termin płatności i kwota brutto z FV; dane FV wpisuje Księgowość"],
-  ["Wpłynęło", "zapłata faktycznie otrzymana od kontrahenta — wpisuje Księgowość"],
-  ["Harmonogram finansowy", "osobna zakładka: wartość robót rozłożona w czasie wg harmonogramów z raportów PM (to nie są wpływy)"],
-];
+// Kto wypełnia które dane — jeden kolor w całym module.
+const WPL_KTO = {
+  pm: { nazwa: "PM", kolor: "#2B5C8A", tlo: "#EEF4FA" },
+  ks: { nazwa: "Księgowość", kolor: "#A86A12", tlo: "#FCF5E8" },
+};
+// Stan transzy — jedno słowo, jeden kolor.
+const WPL_STAN = {
+  zaplacono: { nazwa: "Zapłacono", kolor: C.zielony, tlo: "#E6F3EA" },
+  fv: { nazwa: "Faktura", kolor: "#A86A12", tlo: "#FCF5E8" },
+  prognoza: { nazwa: "Prognoza", kolor: "#2B5C8A", tlo: "#EEF4FA" },
+};
 
 const wplNum = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
 const wplZl = (n, d = 0) => (n == null || isNaN(n) ? "—" : Number(n).toLocaleString("pl-PL", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const wplVat = (poz, k) => wplNum(poz.stawka_vat) ?? wplNum(k?.stawka_vat) ?? 8;
-const wplMaFv = (poz) => !!((poz.nr_fv && String(poz.nr_fv).trim()) || poz.data_wystawienia);
+const wplMaFv = (poz) => !!(poz.nr_fv && String(poz.nr_fv).trim());
+const wplZaplacona = (poz) => poz.status_zaplaty === "TAK";
+const wplBrutto = (poz, k) => wplNum(poz.brutto) ?? (wplNum(poz.netto) != null ? Math.round(wplNum(poz.netto) * (1 + wplVat(poz, k) / 100) * 100) / 100 : null);
+const wplStanPozycji = (poz) => (wplZaplacona(poz) ? "zaplacono" : wplMaFv(poz) ? "fv" : "prognoza");
 
 // Data ISO + n dni (bez stref czasowych — operujemy na samych datach).
 function wplDodajDni(iso, n) {
@@ -6979,233 +6985,183 @@ function wplDodajDni(iso, n) {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
-// Poniedziałek tygodnia ISO 8601 zawierającego datę.
 function wplPoniedzialek(iso) {
   const d = new Date(iso + "T00:00:00Z");
-  const dzien = (d.getUTCDay() + 6) % 7; // pon=0 … nd=6
-  return wplDodajDni(iso, -dzien);
+  return wplDodajDni(iso, -((d.getUTCDay() + 6) % 7));
 }
-// Numer tygodnia ISO 8601 → { rok, tydz }.
 function wplTydzienISO(iso) {
   const d = new Date(iso + "T00:00:00Z");
   const dzien = (d.getUTCDay() + 6) % 7;
-  d.setUTCDate(d.getUTCDate() - dzien + 3); // czwartek tego tygodnia
+  d.setUTCDate(d.getUTCDate() - dzien + 3);
   const rok = d.getUTCFullYear();
   const pierwszyCzw = new Date(Date.UTC(rok, 0, 4));
   const tydz = 1 + Math.round(((d - pierwszyCzw) / 86400000 - 3 + ((pierwszyCzw.getUTCDay() + 6) % 7)) / 7);
   return { rok, tydz };
 }
-function wplEtykietaTygodnia(pon) {
-  const { tydz } = wplTydzienISO(pon);
-  return `W${String(tydz).padStart(2, "0")}`;
-}
+function wplEtykietaTygodnia(pon) { return `W${String(wplTydzienISO(pon).tydz).padStart(2, "0")}`; }
+function wplDni(a, b) { return Math.round((new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 86400000); }
 
-// Rozbicie pozycji na „segmenty” pieniądza w czasie (do macierzy i KPI):
-//   zapłacona        → wpływ (data i kwota wpływu),
-//   częściowo        → wpływ (część zapłacona) + należność (reszta brutto),
-//   z FV, niezapłac. → należność (termin płatności, brutto),
-//   bez FV           → prognoza wpływu (data prognozy, netto × (1+VAT)).
-function wplSegmenty(poz, k) {
-  const vat = wplVat(poz, k);
-  const brutto = wplNum(poz.brutto) ?? (wplNum(poz.netto) != null ? wplNum(poz.netto) * (1 + vat / 100) : null);
-  const prognozaBrutto = wplNum(poz.prognoza_netto) != null ? wplNum(poz.prognoza_netto) * (1 + vat / 100) : null;
-  const dataNal = poz.termin_platnosci || poz.prognoza_data || null;
-  if (poz.status_zaplaty === "TAK") {
-    return [{ rodzaj: "wplyw", data: poz.data_wplywu || dataNal, kwota: wplNum(poz.kwota_wplywu) ?? brutto ?? prognozaBrutto ?? 0 }];
-  }
-  if (poz.status_zaplaty === "CZESC") {
-    const zapl = wplNum(poz.kwota_wplywu) || 0;
-    const segs = [{ rodzaj: "wplyw", data: poz.data_wplywu || dataNal, kwota: zapl }];
-    const reszta = (brutto ?? prognozaBrutto ?? 0) - zapl;
-    if (reszta > 0.005) segs.push({ rodzaj: "naleznosc", data: dataNal, kwota: reszta });
-    return segs;
-  }
-  if (wplMaFv(poz)) return [{ rodzaj: "naleznosc", data: dataNal, kwota: brutto ?? prognozaBrutto ?? 0 }];
-  return [{ rodzaj: "prognoza", data: poz.prognoza_data || null, kwota: prognozaBrutto ?? 0 }];
-}
-
-// Podsumowanie kontraktu: wartości netto/brutto, zafakturowano, wpłynęło.
+// Podsumowanie kontraktu (kwoty brutto, procenty od wartości brutto).
 function wplPodsumowanieKontraktu(k) {
   const vat = wplNum(k.stawka_vat) ?? 8;
   const wartNetto = wplNum(k.wartosc_netto) || 0;
   const wartBrutto = wartNetto * (1 + vat / 100);
-  let fakturNetto = 0, wplynelo = 0, prognozaNetto = 0;
+  let zaplacono = 0, doZaplaty = 0;
   for (const p of k.pozycje || []) {
-    if (wplMaFv(p)) fakturNetto += wplNum(p.netto) || 0;
-    else prognozaNetto += wplNum(p.prognoza_netto) || 0;
-    for (const s of wplSegmenty(p, k)) if (s.rodzaj === "wplyw") wplynelo += s.kwota || 0;
+    const b = wplBrutto(p, k) || 0;
+    if (wplZaplacona(p)) zaplacono += b; else doZaplaty += b;
   }
   return {
-    wartNetto, wartBrutto, fakturNetto, wplynelo, prognozaNetto,
-    procFaktur: wartNetto ? fakturNetto / wartNetto : null,
-    procWplyw: wartBrutto ? wplynelo / wartBrutto : null,
-    doRozliczenia: !k.rozliczony && wartBrutto > 0 && wplynelo >= wartBrutto - 1,
+    wartNetto, wartBrutto, zaplacono, doZaplaty,
+    procZaplacono: wartBrutto ? zaplacono / wartBrutto : null,
+    doRozliczenia: !k.rozliczony && wartBrutto > 0 && zaplacono >= wartBrutto - 1,
   };
 }
-
-// Pełny przekrój: tygodnie, macierz (rodzaj × tydzień), KPI, alerty pozycji.
-function wplPrzekroj(kontrakty, dzis) {
-  const start = wplPoniedzialek(wplDodajDni(dzis, -14));
-  const tygodnie = Array.from({ length: WPL_TYGODNIE }, (_, i) => wplDodajDni(start, 7 * i));
-  const koniec = wplDodajDni(start, 7 * WPL_TYGODNIE);
-  const indeksTyg = (data) => {
-    if (!data || data < start || data >= koniec) return null;
-    return Math.floor((new Date(data + "T00:00:00Z") - new Date(start + "T00:00:00Z")) / (7 * 86400000));
-  };
-  const pusty = () => ({ wplyw: 0, naleznosc: 0, prognoza: 0 });
-  const kolumny = tygodnie.map(pusty);
-  const zalegle = pusty();   // niezapłacone sprzed okna (należności/prognozy)
-  const pozniej = pusty();   // po oknie
-  const bezDaty = pusty();
-  const pon = wplPoniedzialek(dzis);
-  const za5tyg = wplDodajDni(pon, 35);
-  const kpi = { oczekiwane5: 0, przeterminowane: 0, przetermN: 0, wTerminie: 0, prognozyBezFv: 0, prognozyN: 0, prognozyPrzeszle: 0, wplynelo30: 0 };
-
-  for (const k of kontrakty) {
-    for (const p of k.pozycje || []) {
-      for (const s of wplSegmenty(p, k)) {
-        const i = indeksTyg(s.data);
-        if (!s.data) bezDaty[s.rodzaj] += s.kwota;
-        else if (i != null) kolumny[i][s.rodzaj] += s.kwota;
-        else if (s.data < start) { if (s.rodzaj !== "wplyw") zalegle[s.rodzaj] += s.kwota; }
-        else pozniej[s.rodzaj] += s.kwota;
-
-        if (s.rodzaj !== "wplyw" && s.data && s.data < za5tyg) kpi.oczekiwane5 += s.kwota;
-        if (s.rodzaj === "naleznosc") {
-          if (s.data && s.data < dzis) { kpi.przeterminowane += s.kwota; kpi.przetermN++; }
-          else kpi.wTerminie += s.kwota;
-        }
-        if (s.rodzaj === "prognoza") {
-          kpi.prognozyBezFv += s.kwota; kpi.prognozyN++;
-          if (s.data && s.data < dzis) kpi.prognozyPrzeszle++;
-        }
-        if (s.rodzaj === "wplyw" && s.data && s.data >= wplDodajDni(dzis, -30) && s.data <= dzis) kpi.wplynelo30 += s.kwota;
-      }
-    }
-  }
-  return { tygodnie, kolumny, zalegle, pozniej, bezDaty, kpi, start, pon };
-}
-
-// Liczba dni między datami ISO (b − a).
-function wplDni(a, b) { return Math.round((new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 86400000); }
 
 // Kontrakt aktywny = nierozliczony i (bez inwestycji albo inwestycja aktywna w generatorze).
-// Alerty dotyczą wyłącznie kontraktów aktywnych.
 function wplKontraktAktywny(k, projMap) {
   if (k.rozliczony) return false;
   if (k.projekt_id && projMap && projMap[k.projekt_id] && projMap[k.projekt_id].aktywny === false) return false;
   return true;
 }
 
-// Alert pozycji — wyłącznie przeterminowanie:
-//   czerwony = FV po terminie płatności, żółty = prognoza wpływu z datą w przeszłości.
-function wplAlertPozycji(poz, k, dzis) {
-  for (const s of wplSegmenty(poz, k)) {
-    if (s.rodzaj === "naleznosc" && s.data && s.data < dzis)
-      return { typ: "fv", kolor: "#FBECEA", ramka: C.czerwony, opis: `Wpływ z FV po terminie — ${wplDni(s.data, dzis)} dni po terminie płatności FV` };
-    if (s.rodzaj === "prognoza" && s.data && s.data < dzis)
-      return { typ: "prognoza", kolor: C.zoltyJasny, ramka: C.zolty, opis: `Prognoza wpływu po terminie (${wplDni(s.data, dzis)} dni) — PM: skoryguj datę albo poproś Księgowość o FV` };
-  }
-  return null;
-}
-
-// Alerty kontraktu (tylko aktywne):
-//   pozycje      — mapa id pozycji → alert przeterminowania,
-//   brakPrognozy — tekst, gdy brakuje prognozy najbliższego wpływu: kontrakt nie jest w całości
-//                  opłacony ani pokryty pozycjami, a żadna niezapłacona pozycja nie ma daty od dziś
-//                  wzwyż; albo niezapłacona pozycja nie ma żadnej daty.
+// Alerty — tylko kontrakty aktywne, tylko dwa rodzaje:
+//   „po terminie”   — niezapłacona transza z datą płatności w przeszłości,
+//   „brak prognozy” — brak najbliższego planowanego wpływu (żadnej niezapłaconej transzy
+//                     z datą od dziś, a z wartości kontraktu coś zostało) albo transza bez daty.
 function wplAlertyKontraktu(k, dzis, projMap) {
-  const wynik = { pozycje: {}, brakPrognozy: null, przeterminowane: 0, liczba: 0 };
-  if (!wplKontraktAktywny(k, projMap)) return wynik;
-  let maPrzyszla = false, bezDaty = 0, otwarte = 0, wplynelo = 0;
+  const w = { poTerminie: {}, liczbaPoTerminie: 0, brakPrognozy: null, liczba: 0 };
+  if (!wplKontraktAktywny(k, projMap)) return w;
+  let maPrzyszla = false, bezDaty = 0, zaplacono = 0, otwarte = 0;
   for (const p of k.pozycje || []) {
-    const a = wplAlertPozycji(p, k, dzis);
-    if (a) { wynik.pozycje[p.id] = a; wynik.przeterminowane++; }
-    for (const s of wplSegmenty(p, k)) {
-      if (s.rodzaj === "wplyw") { wplynelo += s.kwota || 0; continue; }
-      otwarte += s.kwota || 0;
-      if (!s.data) bezDaty++;
-      else if (s.data >= dzis) maPrzyszla = true;
-    }
+    const b = wplBrutto(p, k) || 0;
+    if (wplZaplacona(p)) { zaplacono += b; continue; }
+    otwarte += b;
+    if (!p.termin_platnosci) bezDaty++;
+    else if (p.termin_platnosci < dzis) { w.poTerminie[p.id] = wplDni(p.termin_platnosci, dzis); w.liczbaPoTerminie++; }
+    else maPrzyszla = true;
   }
-  const vat = wplNum(k.stawka_vat) ?? 8;
-  const wartBrutto = (wplNum(k.wartosc_netto) || 0) * (1 + vat / 100);
-  // Część wartości kontraktu, której nie pokrywa żadna pozycja (ani wpływ, ani FV, ani prognoza).
-  const niepokryte = wartBrutto > 0 ? wartBrutto - wplynelo - otwarte : 0;
-  if (bezDaty > 0) wynik.brakPrognozy = `${bezDaty} niezapłacon${bezDaty === 1 ? "a pozycja" : "e pozycje"} bez daty — uzupełnij datę prognozy lub termin płatności`;
-  else if (!maPrzyszla && niepokryte > 1) wynik.brakPrognozy = `Brak prognozy najbliższego wpływu — do zafakturowania / zaprognozowania pozostaje ok. ${wplZl(niepokryte)} zł brutto`;
-  wynik.liczba = wynik.przeterminowane + (wynik.brakPrognozy ? 1 : 0);
-  return wynik;
+  const ps = wplPodsumowanieKontraktu(k);
+  const niepokryte = ps.wartBrutto > 0 ? ps.wartBrutto - zaplacono - otwarte : 0;
+  if (bezDaty > 0) w.brakPrognozy = `${bezDaty} ${bezDaty === 1 ? "transza nie ma" : "transze nie mają"} daty płatności — PM: wpisz prognozowaną datę`;
+  else if (!maPrzyszla && niepokryte > 1) w.brakPrognozy = `Brak prognozy najbliższego wpływu — PM: dodaj transzę (do zaplanowania zostało ok. ${wplZl(niepokryte)} zł brutto)`;
+  w.liczba = w.liczbaPoTerminie + (w.brakPrognozy ? 1 : 0);
+  return w;
 }
 
-/* ---------- XLSX „Wpływy od kontrahentów” — układ jak dotychczasowy plik ---- */
-function eksportWplywy(kontrakty, osobyMap, projMap) {
+// Niezapłacone transze w czasie: tygodnie ISO od bieżącego (−2), zaległe, bez daty.
+function wplPrzekroj(kontrakty, dzis) {
+  const pon = wplPoniedzialek(dzis);
+  const start = wplDodajDni(pon, -14);
+  const tygodnie = Array.from({ length: WPL_TYGODNIE }, (_, i) => wplDodajDni(start, 7 * i));
+  const koniec = wplDodajDni(start, 7 * WPL_TYGODNIE);
+  const pusty = () => ({ fv: 0, prognoza: 0 });
+  const kolumny = tygodnie.map(pusty), zalegle = pusty(), pozniej = pusty(), bezDaty = pusty();
+  const kpi = { poTerminie: 0, poTerminieN: 0, za4tyg: 0, bezDaty: 0, bezDatyN: 0 };
+  const za4 = wplDodajDni(pon, 28);
+  for (const k of kontrakty) for (const p of k.pozycje || []) {
+    if (wplZaplacona(p)) continue;
+    const r = wplMaFv(p) ? "fv" : "prognoza";
+    const b = wplBrutto(p, k) || 0;
+    const d = p.termin_platnosci;
+    if (!d) { bezDaty[r] += b; kpi.bezDaty += b; kpi.bezDatyN++; continue; }
+    if (d < dzis) { kpi.poTerminie += b; kpi.poTerminieN++; } else if (d < za4) kpi.za4tyg += b;
+    if (d < start) zalegle[r] += b;
+    else if (d >= koniec) pozniej[r] += b;
+    else kolumny[Math.floor(wplDni(start, d) / 7)][r] += b;
+  }
+  return { tygodnie, kolumny, zalegle, pozniej, bezDaty, kpi, start, pon };
+}
+
+/* ---------- XLSX — układ 1:1 jak dawny plik „CASH FLOW WPŁYWY Z FV” ----------
+   Kolumny A–J jak w pliku, od K tygodnie: brutto transzy w tygodniu jej daty
+   płatności (tak jak formuła w dawnym pliku — zapłacone i niezapłacone).
+   Wiersz 1: poniedziałek tygodnia, 2: rok / nagłówki kontraktu, 3: nagłówki
+   kolumn i numery tygodni, 4: sumy tygodni. Nagłówek kontraktu w kolorze
+   statusu, kontrakty rozliczone szarym tekstem (jak „wyszarzone”). */
+function wplInicjaly(o) {
+  const n = (o && (o.imie_nazwisko || o.email)) || "";
+  if (!n) return "";
+  if (!o.imie_nazwisko) return n.slice(0, 2).toUpperCase();
+  return n.split(/\s+/).filter(Boolean).map((x) => x[0]).join("").slice(0, 3).toUpperCase();
+}
+function eksportWplywy(kontrakty, osobyMap, pmowieKontraktu) {
   const dzis = dzisISO();
-  const prz = wplPrzekroj(kontrakty, dzis);
-  const nagl = ["L.p.", "Opis / kontrakt", "PM", "Nr FV", "Data wystawienia", "Termin płatności", "Prognoza – data",
-    "Prognoza netto [zł]", "Netto FV [zł]", "VAT %", "Brutto [zł]", "Zapłacono", "Kwota wpływu [zł]", "Data wpływu", "Rodzaj"];
-  const nTyg = prz.tygodnie.length;
+  const start = wplDodajDni(wplPoniedzialek(dzis), -14);
+  const nTyg = WPL_TYGODNIE;
+  const tygodnie = Array.from({ length: nTyg }, (_, i) => wplDodajDni(start, 7 * i));
+  const indeks = (d) => { if (!d || d < start) return null; const i = Math.floor(wplDni(start, d) / 7); return i < nTyg ? i : null; };
+  const pmOsoby = new Set();
   const w = [];
-  w.push([_txt("Wpływy od kontrahentów — faktury, zapłaty i prognozy wpływów (kwoty w tygodniach: brutto)", STYLE.TYTUL)]);
-  w.push([_txt(`Stan na ${fmtPL(dzis)}. Tygodnie wg ISO 8601 (pon–nd). To NIE jest harmonogram finansowy z raportów PM.`, STYLE.PODPIS)]);
-  w.push([...nagl.map((t) => _txt(t, STYLE.NAGL_CIEMNY)), _txt("Zaległe", STYLE.NAGL_MIES),
-    ...prz.tygodnie.map((t) => _txt(`${wplEtykietaTygodnia(t)} (${fmtPL(t).slice(0, 5)})`, STYLE.NAGL_MIES)), _txt("Później", STYLE.NAGL_MIES)]);
-  const sumaTyg = Array(nTyg).fill(0); let sumaZal = 0, sumaPoz = 0;
-  const pmNazwa = (id) => (id && osobyMap[id] ? nazwaOsoby(osobyMap[id]) : "");
+  w.push([_txt("Cashflow - Wpływy z Faktur", STYLE.TYTUL), null, null, null, null, null, null, null, null, null,
+    ...tygodnie.map((t) => _dat(t, STYLE.DATA))]);
+  w.push([_txt("Nazwa Inwestycji", STYLE.NAGL_CIEMNY), { s: STYLE.NAGL_CIEMNY }, { s: STYLE.NAGL_CIEMNY }, { s: STYLE.NAGL_CIEMNY }, { s: STYLE.NAGL_CIEMNY },
+    _txt("Wartość Kontraktu [PLN netto]", STYLE.NAGL_CIEMNY), { s: STYLE.NAGL_CIEMNY }, _txt("Data zakończenia", STYLE.NAGL_CIEMNY), _txt("Sprzedawca", STYLE.NAGL_CIEMNY), { s: STYLE.NAGL_CIEMNY },
+    ...tygodnie.map((t) => _num(wplTydzienISO(t).rok, STYLE.NAGL_MIES))]);
+  w.push(["L.p", "PM", "Numer FV", "Data Wystawienia", "Data płatności", "Wartość netto [PLN]", "Wartość brutto [PLN]", "Zapłacono (TAK/NIE)", "Abyard / Mabudo", "Zaawansowanie finansowe"]
+    .map((t) => _txt(t, STYLE.NAGL_CIEMNY)).concat(tygodnie.map((t) => _txt(wplEtykietaTygodnia(t), STYLE.NAGL_MIES))));
+  const sumy = Array(nTyg).fill(0);
+  const wierszSum = w.length; w.push(null); // uzupełniany na końcu
   for (const k of kontrakty) {
-    const ps = wplPodsumowanieKontraktu(k);
-    const st = WPL_STATUS[k.status]?.nazwa || k.status;
-    w.push([
-      _txt("", STYLE.STOPKA_TEKST),
-      _txt(k.nazwa, STYLE.STOPKA_TEKST),
-      _txt(pmNazwa(k.pm_id), STYLE.STOPKA_TEKST),
-      _txt(`${k.strona} · ${st}${k.rozliczony ? " · ROZLICZONY" : ""}`, STYLE.STOPKA_TEKST),
-      _txt("Wartość netto:", STYLE.STOPKA_TEKST), _num(ps.wartNetto, STYLE.STOPKA_ZL),
-      _txt("Wpłynęło brutto:", STYLE.STOPKA_TEKST), _num(ps.wplynelo, STYLE.STOPKA_ZL),
-    ]);
+    const roz = !!k.rozliczony;
+    const [stT, stZ] = roz ? [STYLE.KONTR_ROZL, STYLE.KONTR_ROZL_ZL] : (WPL_STATUS[k.status]?.xl || [STYLE.KONTR_PODPISANY, STYLE.KONTR_PODPISANY_ZL]);
+    w.push([_txt(k.nazwa, stT), { s: stT }, { s: stT }, { s: stT }, { s: stT },
+      wplNum(k.wartosc_netto) != null ? _num(wplNum(k.wartosc_netto), stZ) : { s: stT }, { s: stT },
+      k.data_zakonczenia ? _txt(fmtPL(k.data_zakonczenia), stT) : { s: stT }, _txt(k.sprzedawca || k.strona || "", stT), { s: stT }]);
+    const pm = pmowieKontraktu(k).map((id) => osobyMap[id]).filter(Boolean);
+    pm.forEach((o) => pmOsoby.add(o));
+    const inicjaly = pm.map(wplInicjaly).join(", ");
+    const wart = wplNum(k.wartosc_netto) || 0;
+    let narast = 0;
     (k.pozycje || []).forEach((p, idx) => {
-      const segs = wplSegmenty(p, k);
-      const tyg = Array(nTyg).fill(0); let zal = 0, poz = 0;
-      for (const s of segs) {
-        if (!s.data) continue;
-        if (s.data < prz.start) { if (s.rodzaj !== "wplyw") zal += s.kwota; continue; }
-        const i = Math.floor((new Date(s.data + "T00:00:00Z") - new Date(prz.start + "T00:00:00Z")) / (7 * 86400000));
-        if (i < nTyg) tyg[i] += s.kwota; else poz += s.kwota;
-      }
-      tyg.forEach((v, i) => { sumaTyg[i] += v; }); sumaZal += zal; sumaPoz += poz;
-      const rodzaj = segs.map((s) => WPL_RODZAJ[s.rodzaj].nazwa).join(" + ");
+      const b = wplBrutto(p, k);
+      narast += wplNum(p.netto) || 0;
+      const i = indeks(p.termin_platnosci);
+      if (i != null && b) sumy[i] += b;
+      const poTerminie = !roz && !wplZaplacona(p) && p.termin_platnosci && p.termin_platnosci < dzis;
+      const T = roz ? STYLE.SZ_TEKST : STYLE.TEKST, K = roz ? STYLE.SZ_KWOTA : STYLE.KWOTA, D = roz ? STYLE.SZ_DATA : STYLE.DATA,
+        P = roz ? STYLE.SZ_PROC : STYLE.PROC, S = roz ? STYLE.SZ_SRODEK : STYLE.TEKST_SRODEK;
       w.push([
-        p.lp != null ? _num(p.lp, STYLE.LICZBA) : _num(idx + 1, STYLE.LICZBA),
-        _txt(p.opis || "", STYLE.TEKST), _txt(pmNazwa(k.pm_id), STYLE.TEKST),
-        _txt(p.nr_fv || "", STYLE.TEKST), _dat(p.data_wystawienia, STYLE.DATA), _dat(p.termin_platnosci, STYLE.DATA), _dat(p.prognoza_data, STYLE.DATA),
-        wplNum(p.prognoza_netto) != null ? _num(wplNum(p.prognoza_netto), STYLE.LICZBA_ZL) : { s: STYLE.TEKST },
-        wplNum(p.netto) != null ? _num(wplNum(p.netto), STYLE.LICZBA_ZL) : { s: STYLE.TEKST },
-        _num(wplVat(p, k), STYLE.LICZBA),
-        wplNum(p.brutto) != null ? _num(wplNum(p.brutto), STYLE.LICZBA_ZL) : { s: STYLE.TEKST },
-        _txt(WPL_ZAPLATA[p.status_zaplaty] || p.status_zaplaty, STYLE.TEKST_SRODEK),
-        wplNum(p.kwota_wplywu) != null ? _num(wplNum(p.kwota_wplywu), STYLE.LICZBA_ZL) : { s: STYLE.TEKST },
-        _dat(p.data_wplywu, STYLE.DATA),
-        _txt(rodzaj, STYLE.TEKST),
-        zal ? _num(zal, STYLE.LICZBA_ZOLTA) : { s: STYLE.LICZBA },
-        ...tyg.map((v) => (v ? _num(v, STYLE.LICZBA_ZOLTA) : { s: STYLE.LICZBA })),
-        poz ? _num(poz, STYLE.LICZBA_ZOLTA) : { s: STYLE.LICZBA },
+        _num(p.lp ?? idx + 1, roz ? STYLE.SZ_SRODEK : STYLE.TEKST_SRODEK),
+        _txt(inicjaly, S),
+        _txt(wplMaFv(p) ? p.nr_fv : (p.opis ? `prognoza: ${p.opis}` : "prognoza"), T),
+        p.data_wystawienia ? _dat(p.data_wystawienia, D) : { s: D },
+        p.termin_platnosci ? _dat(p.termin_platnosci, poTerminie ? STYLE.DATA_CZERWONA : D) : { s: D },
+        wplNum(p.netto) != null ? _num(wplNum(p.netto), K) : { s: K },
+        b != null ? _num(b, K) : { s: K },
+        _txt(wplZaplacona(p) ? "TAK" : "NIE", S),
+        _txt(k.strona === "ABYARD" ? "ABY" : k.strona || "", S),
+        wart ? _num(narast / wart, P) : { s: P },
+        ...tygodnie.map((_, j) => (j === i && b ? _num(b, STYLE.LICZBA_ZOLTA) : { s: STYLE.LICZBA })),
       ]);
     });
+    w.push([]);
   }
-  w.push([_txt("RAZEM brutto", STYLE.STOPKA_TEKST), ...Array(nagl.length - 1).fill(0).map(() => ({ s: STYLE.STOPKA_TEKST })),
-    _num(sumaZal, STYLE.STOPKA_ZL), ...sumaTyg.map((v) => _num(v, STYLE.STOPKA_ZL)), _num(sumaPoz, STYLE.STOPKA_ZL)]);
+  w[wierszSum] = [_txt("Suma brutto w tygodniu →", STYLE.STOPKA_TEKST), ...Array(9).fill(0).map(() => ({ s: STYLE.STOPKA_TEKST })),
+    ...sumy.map((v) => _num(v, STYLE.STOPKA_LICZBA))];
 
-  const leg = [[_txt("Legenda — pojęcia", STYLE.TYTUL)], [_txt("Pojęcie", STYLE.NAGL_CIEMNY), _txt("Znaczenie", STYLE.NAGL_CIEMNY)]];
-  WPL_SLOWNIK.forEach(([a, b]) => leg.push([_txt(a, STYLE.TEKST_POGR), _txt(b, STYLE.TEKST)]));
-  leg.push([]); leg.push([_txt("Status kontraktu", STYLE.NAGL_CIEMNY), _txt("", STYLE.NAGL_CIEMNY)]);
-  Object.values(WPL_STATUS).forEach((s) => leg.push([_txt(s.nazwa, STYLE.TEKST), _txt("", STYLE.TEKST)]));
-  leg.push([]); leg.push([_txt("Kwoty w kolumnach tygodni: wpłynęło → data i kwota wpływu; wpływ z FV → termin płatności i brutto; prognoza → data prognozy i netto × (1 + VAT).", STYLE.PODPIS)]);
+  // Arkusz „DANE LEGENDA” — jak w dawnym pliku.
+  const leg = [[_txt("Listy", STYLE.NAGL_CIEMNY), _txt("", STYLE.NAGL_CIEMNY)]];
+  ["TAK", "NIE", "MABUDO", "ABY", "URBA"].forEach((x) => leg.push([_txt(x, STYLE.TEKST), { s: STYLE.TEKST }]));
+  leg.push([]); leg.push([_txt("Kolor nagłówka kontraktu", STYLE.NAGL_CIEMNY), _txt("Znaczenie", STYLE.NAGL_CIEMNY)]);
+  Object.values(WPL_STATUS).forEach((s) => leg.push([_txt("", s.xl[0]), _txt(s.nazwa, STYLE.TEKST)]));
+  leg.push([_txt("szary tekst", STYLE.KONTR_ROZL), _txt("Kontrakt rozliczony w 100%", STYLE.TEKST)]);
+  leg.push([]); leg.push([_txt("Skrót", STYLE.NAGL_CIEMNY), _txt("PM", STYLE.NAGL_CIEMNY)]);
+  [...pmOsoby].sort((a, b) => nazwaOsoby(a).localeCompare(nazwaOsoby(b), "pl")).forEach((o) => leg.push([_txt(wplInicjaly(o), STYLE.TEKST), _txt(nazwaOsoby(o), STYLE.TEKST)]));
+  leg.push([]); leg.push([_txt("Zasady", STYLE.NAGL_CIEMNY), _txt("", STYLE.NAGL_CIEMNY)]);
+  [["Pusty numer FV", "prognoza wpływu wpisana przez PM (data i kwota spodziewanej zapłaty)"],
+    ["Numer FV", "faktura — numer, daty i kwoty wpisuje Księgowość"],
+    ["Zapłacono TAK", "pieniądze wpłynęły — zaznacza Księgowość"],
+    ["Kolumny tygodni", "brutto transzy w tygodniu jej daty płatności; tygodnie ISO (poniedziałek–niedziela)"],
+    ["Czerwona data płatności", "transza niezapłacona po terminie"],
+  ].forEach(([a, b]) => leg.push([_txt(a, STYLE.TEKST_POGR), _txt(b, STYLE.TEKST)]));
+  leg.push([]); leg.push([_txt(`Wygenerowano z generatora raportów Abyard: ${fmtPL(dzis)}`, STYLE.PODPIS)]);
 
   pobierzXlsx([
-    { nazwa: "Wpływy", kolumny: [{ szer: 6 }, { szer: 40 }, { szer: 18 }, { szer: 18 }, { szer: 12 }, { szer: 12 }, { szer: 12 }, { szer: 14 }, { szer: 14 }, { szer: 7 }, { szer: 14 }, { szer: 11 }, { szer: 14 }, { szer: 12 }, { szer: 22 }, { szer: 13 }, ...prz.tygodnie.map(() => ({ szer: 12 })), { szer: 13 }],
-      zamrozenie: { wiersze: 3, kolumny: 2 }, wiersze: w },
-    { nazwa: "Legenda", kolumny: [{ szer: 30 }, { szer: 100 }], wiersze: leg },
-  ], `Wplywy_od_kontrahentow_${dzis}`);
+    { nazwa: "Arkusz1", kolumny: [{ szer: 6 }, { szer: 9 }, { szer: 26 }, { szer: 12 }, { szer: 12 }, { szer: 15 }, { szer: 15 }, { szer: 13 }, { szer: 11 }, { szer: 13 }, ...tygodnie.map(() => ({ szer: 11 }))],
+      zamrozenie: { wiersze: 4, kolumny: 0 }, wiersze: w },
+    { nazwa: "DANE LEGENDA", kolumny: [{ szer: 28 }, { szer: 80 }], wiersze: leg },
+  ], `CASH FLOW WPLYWY Z FV ${dzis}`);
 }
 
 /* ---------- Edycja kontraktu (Księgowość / Admin) ---------- */
@@ -7262,60 +7218,54 @@ function FormularzKontraktuWplywow({ kontrakt, projekty, osoby, zajeteProjekty, 
   );
 }
 
-/* ---------- Wiersz pozycji (podgląd / edycja wg roli) ---------- */
-function WierszPozycjiWplywow({ poz, kontrakt, edytujPrognoze, edytujKsiegowo, dzis, onZapisz, onUsun, onHistoria, nowa, onAnulujNowa, alertPoz }) {
+/* ---------- Transza: wiersz tabeli (podgląd / edycja wg roli) ----------
+   Kolumny jak w Excelu. PM edytuje tylko transzę bez FV i niezapłaconą
+   (opis, data płatności, netto). Księgowość — wszystko. Brutto liczone z netto. */
+function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, narastajaco, onZapisz, onUsun, onHistoria, nowa, onAnulujNowa }) {
   const [edycja, setEdycja] = React.useState(!!nowa);
   const [d, setD] = React.useState(poz);
   React.useEffect(() => { if (!edycja) setD(poz); }, [poz, edycja]);
-  const zablokowanaDlaPm = poz.status_zaplaty === "TAK";
-  const mozePrognoza = edytujKsiegowo || (edytujPrognoze && !zablokowanaDlaPm);
-  const mozeCokolwiek = mozePrognoza || edytujKsiegowo;
-  const mozeUsunac = edytujKsiegowo || (edytujPrognoze && !wplMaFv(poz) && poz.status_zaplaty === "NIE");
-  const alert = !nowa && alertPoz ? alertPoz : null;
+  const ks = rola === "ks";
+  const pmMoze = mojKontrakt && !wplMaFv(poz) && !wplZaplacona(poz);
+  const mozeEdytowac = ks || pmMoze;
+  const stan = WPL_STAN[wplStanPozycji(poz)];
+  const vat = wplVat(d, kontrakt);
   const u = (pole, v) => setD((x) => {
     const n = { ...x, [pole]: v };
-    if (edytujKsiegowo && (pole === "netto" || pole === "stawka_vat")) {
-      const net = wplNum(pole === "netto" ? v : n.netto), vat = wplNum(pole === "stawka_vat" ? v : n.stawka_vat) ?? wplNum(kontrakt.stawka_vat) ?? 8;
-      if (net != null) n.brutto = Math.round(net * (1 + vat / 100) * 100) / 100;
+    if (pole === "netto" || pole === "stawka_vat") {
+      const net = wplNum(n.netto);
+      n.brutto = net == null ? null : Math.round(net * (1 + wplVat(n, kontrakt) / 100) * 100) / 100;
     }
-    if (edytujKsiegowo && pole === "status_zaplaty" && v === "TAK" && (n.kwota_wplywu == null || n.kwota_wplywu === "")) n.kwota_wplywu = n.brutto ?? null;
     return n;
   });
-  const td = { padding: "6px 6px", borderBottom: `1px solid ${C.linia}`, fontSize: 12.5, verticalAlign: "middle", whiteSpace: "nowrap" };
-  const tdSzary = { ...td, color: C.szary };
-  const ci = { padding: "4px 5px", border: "1px solid #C9C2B2", borderRadius: 4, fontSize: 12, fontFamily: "inherit", background: "#FCFBF8", boxSizing: "border-box" };
-  const zablok = { ...ci, background: "#EFEDE8", color: C.szary2, cursor: "not-allowed" };
-  const tytZablok = "Uzupełnia Księgowość";
-  const inp2 = (pole, typ, szer, wolno, extra = {}) => (
-    <input type={typ} step={typ === "number" ? "0.01" : undefined} disabled={!wolno} title={wolno ? undefined : tytZablok}
-      style={{ ...(wolno ? ci : zablok), width: szer, textAlign: typ === "number" ? "right" : "left" }} value={d[pole] ?? ""} onChange={(e) => u(pole, e.target.value)} {...extra} />
-  );
+  const td = { padding: "7px 6px", borderBottom: `1px solid ${C.linia}`, fontSize: 13, verticalAlign: "middle", whiteSpace: "nowrap" };
+  const ci = { padding: "5px 6px", border: `1.5px solid ${ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor}`, borderRadius: 4, fontSize: 12.5, fontFamily: "inherit", background: C.bialy, boxSizing: "border-box" };
+  const pole = (nazwa, typ, szer, wolno) => (wolno
+    ? <input type={typ} step={typ === "number" ? "0.01" : undefined} style={{ ...ci, width: szer, textAlign: typ === "number" ? "right" : "left" }}
+        value={d[nazwa] ?? ""} onChange={(e) => u(nazwa, e.target.value)} />
+    : <span style={{ color: C.szary2, fontSize: 12 }} title="Uzupełnia Księgowość">🔒 {typ === "date" ? (fmtPL(d[nazwa]) || "—") : (d[nazwa] || "—")}</span>);
 
   if (edycja) {
     return (
       <tr style={{ background: C.zoltyJasny }}>
-        <td style={td}>{inp2("lp", "number", 46, mozePrognoza)}</td>
-        <td style={td}>{inp2("opis", "text", 170, mozePrognoza)}</td>
-        <td style={td}>{inp2("prognoza_data", "date", 130, mozePrognoza)}</td>
-        <td style={td}>{inp2("prognoza_netto", "number", 110, mozePrognoza)}</td>
-        <td style={td}>{inp2("nr_fv", "text", 120, edytujKsiegowo)}</td>
-        <td style={td}>{inp2("data_wystawienia", "date", 130, edytujKsiegowo)}</td>
-        <td style={td}>{inp2("termin_platnosci", "date", 130, edytujKsiegowo)}</td>
-        <td style={td}>{inp2("netto", "number", 110, edytujKsiegowo)}</td>
-        <td style={td}>
-          <select disabled={!edytujKsiegowo} title={edytujKsiegowo ? undefined : tytZablok} style={{ ...(edytujKsiegowo ? ci : zablok), width: 64 }} value={d.stawka_vat ?? ""} onChange={(e) => u("stawka_vat", e.target.value === "" ? null : Number(e.target.value))}>
-            <option value="">{`(${wplNum(kontrakt.stawka_vat) ?? 8})`}</option>{[8, 23, 0].map((v) => <option key={v} value={v}>{v}%</option>)}
-          </select>
+        <td style={td}>{pole("lp", "number", 48, true)}</td>
+        <td style={td}>{pole("opis", "text", 170, true)}</td>
+        <td style={td}>{pole("nr_fv", "text", 130, ks)}</td>
+        <td style={td}>{pole("data_wystawienia", "date", 135, ks)}</td>
+        <td style={td}>{pole("termin_platnosci", "date", 135, true)}</td>
+        <td style={td}>{pole("netto", "number", 115, true)}
+          {ks && <select style={{ ...ci, width: 62, marginLeft: 4 }} value={d.stawka_vat ?? ""} onChange={(e) => u("stawka_vat", e.target.value === "" ? null : Number(e.target.value))} title="Stawka VAT">
+            <option value="">{`${wplNum(kontrakt.stawka_vat) ?? 8}%`}</option>{[8, 23, 0].map((v) => <option key={v} value={v}>{v}%</option>)}
+          </select>}
         </td>
-        <td style={td}>{inp2("brutto", "number", 110, edytujKsiegowo)}</td>
+        <td style={{ ...td, textAlign: "right" }}>{ks ? pole("brutto", "number", 115, true) : <span title={`netto + VAT ${vat}%`}>{wplZl(wplNum(d.brutto), 2)}</span>}</td>
         <td style={td}>
-          <select disabled={!edytujKsiegowo} title={edytujKsiegowo ? undefined : tytZablok} style={{ ...(edytujKsiegowo ? ci : zablok), width: 92 }} value={d.status_zaplaty || "NIE"} onChange={(e) => u("status_zaplaty", e.target.value)}>
-            {Object.entries(WPL_ZAPLATA).map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-          </select>
+          {ks
+            ? <select style={{ ...ci, width: 72 }} value={d.status_zaplaty === "TAK" ? "TAK" : "NIE"} onChange={(e) => u("status_zaplaty", e.target.value)}><option>NIE</option><option>TAK</option></select>
+            : <span style={{ color: C.szary2, fontSize: 12 }} title="Zaznacza Księgowość">🔒 NIE</span>}
         </td>
-        <td style={td}>{inp2("kwota_wplywu", "number", 110, edytujKsiegowo)}</td>
-        <td style={td}>{inp2("data_wplywu", "date", 130, edytujKsiegowo)}</td>
-        <td style={{ ...td, position: "sticky", right: 0, background: C.zoltyJasny }}>
+        <td style={td}></td>
+        <td style={td}>
           <button style={{ ...miniBtn, background: C.zolty, borderColor: C.zolty, fontWeight: 700 }} onClick={async () => { const ok = await onZapisz(d); if (ok) setEdycja(false); }}>Zapisz</button>{" "}
           <button style={miniBtn} onClick={() => { if (nowa) onAnulujNowa(); else { setD(poz); setEdycja(false); } }}>Anuluj</button>
         </td>
@@ -7323,159 +7273,114 @@ function WierszPozycjiWplywow({ poz, kontrakt, edytujPrognoze, edytujKsiegowo, d
     );
   }
 
-  const kol = (pole, ks) => (ks ? td : tdSzary);
+  const czerw = poTerminie != null;
   return (
-    <tr style={{ background: alert ? alert.kolor : undefined }} title={alert?.opis}>
-      <td style={{ ...td, borderLeft: alert ? `3px solid ${alert.ramka}` : "3px solid transparent" }}>{poz.lp ?? ""}</td>
-      <td style={{ ...td, whiteSpace: "normal", minWidth: 150 }}>{poz.opis || ""}</td>
-      <td style={td}>{fmtPL(poz.prognoza_data) || "—"}</td>
-      <td style={{ ...td, textAlign: "right" }}>{wplZl(wplNum(poz.prognoza_netto), 2)}</td>
-      <td style={kol("nr_fv", true)}>{poz.nr_fv || "—"}</td>
-      <td style={td}>{fmtPL(poz.data_wystawienia) || "—"}</td>
-      <td style={td}>{fmtPL(poz.termin_platnosci) || "—"}</td>
-      <td style={{ ...td, textAlign: "right" }}>{wplZl(wplNum(poz.netto), 2)}</td>
-      <td style={{ ...td, textAlign: "center" }}>{wplVat(poz, kontrakt)}%</td>
-      <td style={{ ...td, textAlign: "right" }}>{wplZl(wplNum(poz.brutto), 2)}</td>
-      <td style={{ ...td, textAlign: "center" }}>
-        <Chip wariant={poz.status_zaplaty === "TAK" ? "ok" : poz.status_zaplaty === "CZESC" ? "hold" : "neutral"}>{WPL_ZAPLATA[poz.status_zaplaty] || "Nie"}</Chip>
+    <tr style={{ background: czerw ? "#FBECEA" : undefined, color: wplZaplacona(poz) ? C.szary : C.czarny }}
+      title={czerw ? `Nie zapłacono — ${poTerminie} dni po dacie płatności` : undefined}>
+      <td style={{ ...td, borderLeft: `4px solid ${czerw ? C.czerwony : "transparent"}` }}>{poz.lp ?? ""}</td>
+      <td style={{ ...td, whiteSpace: "normal", minWidth: 120 }}>{poz.opis || ""}</td>
+      <td style={td}>
+        <span style={{ display: "inline-block", padding: "1px 7px", borderRadius: 10, fontSize: 11, fontWeight: 700, background: stan.tlo, color: stan.kolor, marginRight: 6 }}>{wplMaFv(poz) ? "FV" : "Prognoza"}</span>
+        {wplMaFv(poz) ? poz.nr_fv : ""}
       </td>
-      <td style={{ ...td, textAlign: "right" }}>{wplZl(wplNum(poz.kwota_wplywu), 2)}</td>
-      <td style={td}>{fmtPL(poz.data_wplywu) || "—"}</td>
-      <td style={{ ...td, position: "sticky", right: 0, background: alert ? alert.kolor : C.bialy }}>
-        {mozeCokolwiek && <button style={miniBtn} onClick={() => setEdycja(true)} title={edytujKsiegowo ? "Edytuj pozycję" : "Koryguj prognozę wpływu"}>{edytujKsiegowo ? "Edytuj" : "Prognoza"}</button>}{" "}
-        {mozeUsunac && <button style={{ ...miniBtn, color: C.czerwony }} onClick={() => onUsun(poz)} title="Usuń pozycję">✕</button>}{" "}
+      <td style={td}>{fmtPL(poz.data_wystawienia) || "—"}</td>
+      <td style={{ ...td, fontWeight: czerw ? 700 : 500, color: czerw ? C.czerwony : undefined }}>{fmtPL(poz.termin_platnosci) || <span style={{ color: C.zoltyDeep, fontWeight: 700 }}>brak daty</span>}</td>
+      <td style={{ ...td, textAlign: "right" }}>{wplZl(wplNum(poz.netto), 2)}</td>
+      <td style={{ ...td, textAlign: "right", fontWeight: 600 }}>{wplZl(wplBrutto(poz, kontrakt), 2)}</td>
+      <td style={td}><Chip wariant={wplZaplacona(poz) ? "ok" : "neutral"}>{wplZaplacona(poz) ? "TAK" : "NIE"}</Chip></td>
+      <td style={{ ...td, textAlign: "right", color: C.szary, fontSize: 12 }}>{narastajaco == null ? "—" : `${Math.round(narastajaco * 100)}%`}</td>
+      <td style={td}>
+        {mozeEdytowac && <button style={{ ...miniBtn, fontWeight: 700, borderColor: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor, color: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor }}
+          onClick={() => setEdycja(true)} title={ks ? "Edytuj pozycję" : "Zmień prognozę"}>{ks ? "Edytuj" : "✎ Zmień prognozę"}</button>}{" "}
+        {mozeEdytowac && <button style={{ ...miniBtn, color: C.czerwony }} onClick={() => onUsun(poz)} title="Usuń pozycję">✕</button>}{" "}
         {onHistoria && <button style={miniBtn} onClick={() => onHistoria(poz)} title="Historia zmian">⟲</button>}
-        {!mozeCokolwiek && zablokowanaDlaPm && edytujPrognoze && <span style={{ fontSize: 11, color: C.szary }} title="Pozycja zapłacona — zmiany tylko przez Księgowość">🔒</span>}
+        {!mozeEdytowac && mojKontrakt && <span style={{ fontSize: 11.5, color: C.szary }} title="Po wystawieniu FV transzę prowadzi Księgowość">🔒 {wplZaplacona(poz) ? "zapłacona" : "jest FV"}</span>}
       </td>
     </tr>
   );
 }
 
-/* ---------- Planowane wpływy: lista co i kiedy ma wpłynąć ---------- */
-// Oczekiwane wpływy z FV (z terminem, także przeterminowane) i prognozy wpływów,
-// posortowane po dacie i pogrupowane: przeterminowane → tygodnie ISO → bez daty.
-function wplPlanowane(kontrakty, dzis) {
-  const pozycje = [];
-  for (const k of kontrakty) for (const p of k.pozycje || []) for (const s of wplSegmenty(p, k)) {
-    if (s.rodzaj === "wplyw" || !(s.kwota > 0.005)) continue;
-    pozycje.push({ ...s, k, p });
-  }
-  pozycje.sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999") || a.k.nazwa.localeCompare(b.k.nazwa, "pl"));
-  const grupy = [];
-  const daj = (klucz, tytul, typ) => {
-    let g = grupy.find((x) => x.klucz === klucz);
-    if (!g) { g = { klucz, tytul, typ, pozycje: [], suma: 0 }; grupy.push(g); }
-    return g;
-  };
+/* ---------- Kalendarz wpływów: co i kiedy ma wpłynąć ---------- */
+const WPL_DNI_TYG = ["nd", "pn", "wt", "śr", "cz", "pt", "sb"];
+function wplKalendarz(kontrakty, dzis) {
+  const poz = [];
+  for (const k of kontrakty) for (const p of k.pozycje || []) if (!wplZaplacona(p)) poz.push({ k, p, data: p.termin_platnosci || null, kwota: wplBrutto(p, k) || 0 });
+  poz.sort((a, b) => (a.data || "9999").localeCompare(b.data || "9999") || a.k.nazwa.localeCompare(b.k.nazwa, "pl"));
   const pon = wplPoniedzialek(dzis);
-  for (const x of pozycje) {
+  const grupy = [];
+  const daj = (klucz, tytul, typ) => { let g = grupy.find((x) => x.klucz === klucz); if (!g) { g = { klucz, tytul, typ, poz: [], suma: 0 }; grupy.push(g); } return g; };
+  for (const x of poz) {
     let g;
-    if (!x.data) g = daj("brak", "Bez daty — do uzupełnienia", "brak");
-    else if (x.data < dzis) g = daj("po", "Po terminie — nie wpłynęło", "po");
+    if (!x.data) g = daj("~brak", "Bez daty — PM: wpisz prognozowaną datę", "brak");
+    else if (x.data < dzis) g = daj("!po", "Po terminie — jeszcze nie wpłynęło", "po");
     else {
       const t = wplPoniedzialek(x.data);
-      const nd = wplDodajDni(t, 6);
-      const kiedy = t === pon ? "Ten tydzień" : t === wplDodajDni(pon, 7) ? "Następny tydzień" : "";
-      g = daj(t, `${kiedy ? kiedy + " · " : ""}${wplEtykietaTygodnia(t)} · ${fmtPL(t).slice(0, 5)}–${fmtPL(nd)}`, "tydz");
+      const kiedy = t === pon ? "Ten tydzień · " : t === wplDodajDni(pon, 7) ? "Następny tydzień · " : "";
+      g = daj(t, `${kiedy}${wplEtykietaTygodnia(t)} · ${fmtPL(t).slice(0, 5)}–${fmtPL(wplDodajDni(t, 6))}`, "tydz");
     }
-    g.pozycje.push(x); g.suma += x.kwota;
+    g.poz.push(x); g.suma += x.kwota;
   }
-  // kolejność: po terminie, tygodnie rosnąco, bez daty
-  const ranga = (g) => (g.typ === "po" ? 0 : g.typ === "tydz" ? 1 : 2);
-  grupy.sort((a, b) => ranga(a) - ranga(b) || a.klucz.localeCompare(b.klucz));
-  return grupy;
+  return grupy.sort((a, b) => a.klucz.localeCompare(b.klucz));
 }
 
-const WPL_DNI_TYG = ["nd", "pn", "wt", "śr", "cz", "pt", "sb"];
-
-function ListaPlanowanychWplywow({ kontrakty, dzis, osobyMap, pmowieKontraktu, onOtworz }) {
-  const grupy = React.useMemo(() => wplPlanowane(kontrakty, dzis), [kontrakty, dzis]);
-  const [zwiniete, setZwiniete] = React.useState({});
-  const suma = (typ) => grupy.filter((g) => g.typ === typ).reduce((s, g) => s + g.suma, 0);
+function KalendarzWplywow({ kontrakty, dzis, osobyMap, pmowieKontraktu, onOtworz }) {
+  const grupy = React.useMemo(() => wplKalendarz(kontrakty, dzis), [kontrakty, dzis]);
   const pon = wplPoniedzialek(dzis);
-  const ten = grupy.find((g) => g.klucz === pon)?.suma || 0;
-  const do4 = grupy.filter((g) => g.typ === "tydz" && g.klucz < wplDodajDni(pon, 28)).reduce((s, g) => s + g.suma, 0);
   const th = { padding: "7px 10px", fontSize: 10.5, letterSpacing: 0.6, textTransform: "uppercase", color: C.szary, fontFamily: C.mono, textAlign: "left", borderBottom: `1px solid ${C.linia}`, whiteSpace: "nowrap", fontWeight: 600 };
   const td = { padding: "8px 10px", fontSize: 13, borderBottom: `1px solid ${C.linia}`, verticalAlign: "top" };
-  if (grupy.length === 0) return <div style={{ ...card, color: C.szary, textAlign: "center" }}>Brak planowanych wpływów dla wybranych filtrów.</div>;
-  return (
-    <>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginBottom: 18 }}>
-        <KafelekKPI etykieta="Po terminie — nie wpłynęło" wartosc={wplZl(suma("po"))} akcent={suma("po") > 0 ? C.czerwony : undefined} podpis="FV po terminie płatności i prognozy z minioną datą" />
-        <KafelekKPI etykieta="Ten tydzień" wartosc={wplZl(ten)} podpis={`od ${fmtPL(pon)}`} />
-        <KafelekKPI etykieta="Najbliższe 4 tygodnie" wartosc={wplZl(do4)} podpis="łącznie z bieżącym, bez zaległych" />
-        <KafelekKPI etykieta="Bez daty" wartosc={wplZl(suma("brak"))} akcent={suma("brak") > 0 ? C.zoltyDeep : undefined} podpis="niezapłacone pozycje bez terminu / daty prognozy" />
+  if (grupy.length === 0) return <div style={{ ...card, color: C.szary, textAlign: "center" }}>Nic nie czeka na wpływ (dla wybranych filtrów).</div>;
+  return grupy.map((g) => (
+    <section key={g.klucz} style={{ ...card, padding: 0, overflow: "hidden", borderLeft: `6px solid ${g.typ === "po" ? C.czerwony : g.typ === "brak" ? C.zolty : g.klucz === pon ? C.zoltyDeep : C.linia}` }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", flexWrap: "wrap" }}>
+        <div style={{ fontWeight: 800, fontSize: 14.5, flex: "1 1 260px", color: g.typ === "po" ? C.czerwony : g.typ === "brak" ? C.zoltyDeep : C.czarny }}>{g.tytul}</div>
+        <div style={{ fontWeight: 800, fontSize: 15 }}>{wplZl(g.suma)} zł <span style={{ fontSize: 11, fontWeight: 500, color: C.szary }}>brutto · {g.poz.length} poz.</span></div>
       </div>
-      {grupy.map((g) => {
-        const zw = !!zwiniete[g.klucz];
-        const kol = g.typ === "po" ? C.czerwony : g.typ === "brak" ? C.zoltyDeep : C.czarny;
-        return (
-          <section key={g.klucz} style={{ ...card, padding: 0, overflow: "hidden", borderLeft: `6px solid ${g.typ === "po" ? C.czerwony : g.typ === "brak" ? C.zolty : g.klucz === pon ? C.zoltyDeep : C.linia}` }}>
-            <div onClick={() => setZwiniete((z) => ({ ...z, [g.klucz]: !z[g.klucz] }))} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", cursor: "pointer", flexWrap: "wrap" }}>
-              <span style={{ fontFamily: C.mono, color: C.szary }}>{zw ? "▸" : "▾"}</span>
-              <div style={{ fontWeight: 800, fontSize: 14.5, color: kol, flex: "1 1 260px" }}>{g.tytul}</div>
-              <div style={{ fontSize: 12, color: C.szary }}>{g.pozycje.length} poz.</div>
-              <div style={{ fontWeight: 800, fontSize: 15, minWidth: 150, textAlign: "right" }}>{wplZl(g.suma)} zł <span style={{ fontSize: 11, fontWeight: 500, color: C.szary }}>brutto</span></div>
-            </div>
-            {!zw && (
-              <div className="tabela-scroll-own" style={{ overflowX: "auto", padding: "0 16px 12px" }}>
-                <table style={{ borderCollapse: "collapse", width: "100%" }}>
-                  <thead><tr>
-                    <th style={th}>Data</th><th style={th}>Kontrakt / inwestycja</th><th style={th}>Rodzaj</th><th style={th}>Opis</th>
-                    <th style={{ ...th, textAlign: "right" }}>Kwota brutto</th><th style={th}>PM</th><th style={th}>Status</th>
-                  </tr></thead>
-                  <tbody>
-                    {g.pozycje.map((x, i) => {
-                      const dni = x.data ? wplDni(dzis, x.data) : null;
-                      const status = dni == null ? "brak daty" : dni < 0 ? `${-dni} dni po terminie` : dni === 0 ? "dziś" : `za ${dni} dni`;
-                      const fv = x.rodzaj === "naleznosc";
-                      const pmy = pmowieKontraktu(x.k).map((id) => nazwaOsoby(osobyMap[id])).filter(Boolean).join(", ");
-                      return (
-                        <tr key={x.p.id + "-" + i} style={{ background: dni != null && dni < 0 ? (fv ? "#FBECEA" : C.zoltyJasny) : undefined }}>
-                          <td style={{ ...td, whiteSpace: "nowrap", fontFamily: C.mono }}>{x.data ? `${WPL_DNI_TYG[new Date(x.data + "T00:00:00Z").getUTCDay()]} ${fmtPL(x.data)}` : "—"}</td>
-                          <td style={td}><a href="#" onClick={(e) => { e.preventDefault(); onOtworz(x.k); }} style={{ color: C.czarny, fontWeight: 700 }}>{x.k.nazwa}</a></td>
-                          <td style={{ ...td, whiteSpace: "nowrap" }}>
-                            <span style={{ color: WPL_RODZAJ[x.rodzaj].kolor, fontWeight: 600 }}>{fv ? "Wpływ z FV" : "Prognoza wpływu"}</span>
-                            {fv && x.p.nr_fv && <div style={{ fontSize: 11.5, color: C.szary, fontFamily: C.mono }}>{x.p.nr_fv}</div>}
-                            {x.p.status_zaplaty === "CZESC" && <div style={{ fontSize: 11.5, color: C.szary }}>reszta po wpłacie częściowej</div>}
-                          </td>
-                          <td style={{ ...td, color: C.szary }}>{x.p.opis || (x.p.lp != null ? `poz. ${x.p.lp}` : "")}</td>
-                          <td style={{ ...td, textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{wplZl(x.kwota, 2)} zł</td>
-                          <td style={{ ...td, fontSize: 12, color: C.szary }}>{pmy || "—"}</td>
-                          <td style={{ ...td, whiteSpace: "nowrap", fontSize: 12, fontWeight: dni != null && dni < 0 ? 700 : 500, color: dni == null ? C.zoltyDeep : dni < 0 ? (fv ? C.czerwony : C.zoltyDeep) : C.szary }}>{status}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        );
-      })}
-      <div style={{ fontSize: 12, color: C.szary, marginTop: 4 }}>
-        Wpływ z FV = faktura wystawiona, kwota brutto, data = termin płatności. Prognoza wpływu = brak FV, prognoza netto × (1 + VAT), data = prognozowana data wpływu (wpisuje PM). Lista uwzględnia filtry powyżej.
+      <div className="tabela-scroll-own" style={{ overflowX: "auto", padding: "0 16px 10px" }}>
+        <table style={{ borderCollapse: "collapse", width: "100%" }}>
+          <thead><tr><th style={th}>Data płatności</th><th style={th}>Kontrakt</th><th style={th}>Co</th><th style={{ ...th, textAlign: "right" }}>Brutto</th><th style={th}>PM</th><th style={th}>Kto teraz działa</th></tr></thead>
+          <tbody>
+            {g.poz.map(({ k, p, data, kwota }) => {
+              const fv = wplMaFv(p);
+              const dni = data ? wplDni(dzis, data) : null;
+              const [kto, co] = fv
+                ? (dni == null ? ["ks", "wpisz datę płatności z FV"] : dni < 0 ? ["ks", `${-dni} dni po terminie — sprawdź wpłatę / monit`] : ["ks", "zaznacz „Zapłacono” po wpłacie"])
+                : (dni == null ? ["pm", "wpisz prognozowaną datę"] : dni < 0 ? ["pm", `${-dni} dni po prognozie — zmień datę albo zgłoś FV do wystawienia`] : ["pm", "aktualizuj prognozę; FV wystawi Księgowość"]);
+              const K = WPL_KTO[kto];
+              return (
+                <tr key={p.id} style={{ background: dni != null && dni < 0 ? "#FBECEA" : undefined }}>
+                  <td style={{ ...td, whiteSpace: "nowrap", fontFamily: C.mono }}>{data ? `${WPL_DNI_TYG[new Date(data + "T00:00:00Z").getUTCDay()]} ${fmtPL(data)}` : "—"}</td>
+                  <td style={td}><a href="#" onClick={(e) => { e.preventDefault(); onOtworz(k); }} style={{ color: C.czarny, fontWeight: 700 }}>{k.nazwa}</a></td>
+                  <td style={td}><span style={{ fontWeight: 700, color: fv ? WPL_STAN.fv.kolor : WPL_STAN.prognoza.kolor }}>{fv ? `FV ${p.nr_fv}` : "Prognoza"}</span>{p.opis ? <span style={{ color: C.szary }}> · {p.opis}</span> : null}</td>
+                  <td style={{ ...td, textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{wplZl(kwota, 2)} zł</td>
+                  <td style={{ ...td, fontSize: 12, color: C.szary }}>{pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ") || "—"}</td>
+                  <td style={{ ...td, fontSize: 12 }}><span style={{ display: "inline-block", padding: "1px 7px", borderRadius: 10, background: K.tlo, color: K.kolor, fontWeight: 800, fontSize: 11, marginRight: 6, border: `1px solid ${K.kolor}` }}>{K.nazwa}</span><span style={{ color: C.szary }}>{co}</span></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
-    </>
-  );
+    </section>
+  ));
 }
 
 /* ---------- Widok główny ---------- */
 function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow, onKoordynacja, onAdmin, onWyloguj, pokazToast }) {
   const ksiegowo = mozeKsiegowac(profil);
+  const rola = ksiegowo ? "ks" : "pm";
   const [ladowanie, setLadowanie] = React.useState(true);
   const [blad, setBlad] = React.useState("");
   const [kontrakty, setKontrakty] = React.useState([]);
   const [projekty, setProjekty] = React.useState([]);
   const [osoby, setOsoby] = React.useState([]);
   const [przypisania, setPrzypisania] = React.useState([]);
-  const [filtr, setFiltr] = React.useState({ szukaj: "", strona: "", status: "", pm: "", rozliczone: false, moje: false, alerty: false });
+  const [filtr, setFiltr] = React.useState({ szukaj: "", strona: "", pm: "", rozliczone: false, moje: false, alerty: false });
   const [rozwiniete, setRozwiniete] = React.useState({});
-  const [edytowanyKontrakt, setEdytowanyKontrakt] = React.useState(null); // obiekt lub {} dla nowego
-  const [nowePozycje, setNowePozycje] = React.useState({}); // { kontraktId: true }
-  const [historia, setHistoria] = React.useState(null); // { tytul, wpisy }
-  const [tryb, setTryb] = React.useState(() => { try { return localStorage.getItem("wplywy_tryb") || "kontrakty"; } catch { return "kontrakty"; } }); // "kontrakty" | "plan"
-  React.useEffect(() => { try { localStorage.setItem("wplywy_tryb", tryb); } catch { /* brak localStorage */ } }, [tryb]);
+  const [edytowanyKontrakt, setEdytowanyKontrakt] = React.useState(null);
+  const [nowePozycje, setNowePozycje] = React.useState({});
+  const [historia, setHistoria] = React.useState(null);
+  const [tryb, setTryb] = React.useState(() => { try { return localStorage.getItem("wplywy_tryb2") || "kontrakty"; } catch { return "kontrakty"; } });
+  React.useEffect(() => { try { localStorage.setItem("wplywy_tryb2", tryb); } catch { /* brak localStorage */ } }, [tryb]);
   const dzis = dzisISO();
 
   const wczytaj = React.useCallback(async () => {
@@ -7485,7 +7390,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
       setKontrakty(k); setProjekty(p); setOsoby(o); setPrzypisania(pr); setBlad("");
     } catch (e) {
       console.error(e);
-      setBlad("Nie udało się wczytać wpływów. Jeśli moduł jest nowy — sprawdź, czy skrypt supabase/wplywy.sql został uruchomiony.");
+      setBlad("Nie udało się wczytać wpływów. Odśwież stronę; jeśli problem wraca — daj znać administratorowi.");
     } finally {
       setLadowanie(false);
     }
@@ -7494,11 +7399,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
 
   const osobyMap = React.useMemo(() => Object.fromEntries(osoby.map((o) => [o.id, o])), [osoby]);
   const projMap = React.useMemo(() => Object.fromEntries(projekty.map((p) => [p.id, p])), [projekty]);
-  const pmProjektow = React.useMemo(() => {
-    const m = {};
-    for (const x of przypisania) (m[x.projekt_id] ||= []).push(x.uzytkownik);
-    return m;
-  }, [przypisania]);
+  const pmProjektow = React.useMemo(() => { const m = {}; for (const x of przypisania) (m[x.projekt_id] ||= []).push(x.uzytkownik); return m; }, [przypisania]);
   const pmowieKontraktu = React.useCallback((k) => {
     const ids = new Set(k.projekt_id ? pmProjektow[k.projekt_id] || [] : []);
     if (k.pm_id) ids.add(k.pm_id);
@@ -7511,14 +7412,10 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
     return kontrakty.filter((k) => {
       if (!filtr.rozliczone && k.rozliczony) return false;
       if (filtr.strona && k.strona !== filtr.strona) return false;
-      if (filtr.status && k.status !== filtr.status) return false;
       if (filtr.pm && !pmowieKontraktu(k).includes(filtr.pm)) return false;
       if (filtr.moje && !jestPmKontraktu(k)) return false;
       if (filtr.alerty && !wplAlertyKontraktu(k, dzis, projMap).liczba) return false;
-      if (q) {
-        const hay = [k.nazwa, k.uwagi, ...(k.pozycje || []).map((p) => `${p.nr_fv || ""} ${p.opis || ""}`)].join(" ").toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
+      if (q && ![k.nazwa, k.uwagi, ...(k.pozycje || []).map((p) => `${p.nr_fv || ""} ${p.opis || ""}`)].join(" ").toLowerCase().includes(q)) return false;
       return true;
     });
   }, [kontrakty, filtr, pmowieKontraktu, jestPmKontraktu, projMap, dzis]);
@@ -7532,16 +7429,15 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   const bladZapisu = (e) => {
     console.error(e);
     const m = String(e?.message || e);
-    pokazToast(/wplywy_kontrakty_projekt_uq|23505/i.test(m + (e?.code || "")) ? "Ta inwestycja ma już kontrakt — dodaj pozycje do istniejącego kontraktu"
-      : /Księgowość|uprawnie|row-level|42501/i.test(m) ? "Brak uprawnień: dane faktury i wpływu uzupełnia Księgowość" : "Błąd zapisu: " + m);
+    pokazToast(/wplywy_kontrakty_projekt_uq|23505/i.test(m + (e?.code || "")) ? "Ta inwestycja ma już kontrakt — dodaj transze do istniejącego"
+      : /Księgowość|uprawnie|row-level|42501/i.test(m) ? "Brak uprawnień: po wystawieniu FV transzę prowadzi Księgowość" : "Błąd zapisu: " + m);
   };
-
   async function zapiszKontrakt(k) {
     try { await zapiszKontraktWplywow(k); setEdytowanyKontrakt(null); pokazToast("Zapisano kontrakt"); await wczytaj(); }
     catch (e) { bladZapisu(e); }
   }
   async function usunKontrakt(k) {
-    if (!window.confirm(`Usunąć kontrakt „${k.nazwa}” razem ze wszystkimi pozycjami (${(k.pozycje || []).length})? Operacji nie można cofnąć (zostaje ślad w historii zmian).`)) return;
+    if (!window.confirm(`Usunąć kontrakt „${k.nazwa}” razem ze wszystkimi transzami (${(k.pozycje || []).length})? Zostaje ślad w historii zmian.`)) return;
     try { await usunKontraktWplywow(k.id); setEdytowanyKontrakt(null); pokazToast("Usunięto kontrakt"); await wczytaj(); }
     catch (e) { bladZapisu(e); }
   }
@@ -7549,25 +7445,39 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
     try {
       await zapiszPozycjeWplywow({ ...p, kontrakt_id: k.id }, { tryb: ksiegowo ? "ksiegowosc" : "pm" });
       setNowePozycje((x) => ({ ...x, [k.id]: false }));
-      pokazToast("Zapisano pozycję"); await wczytaj(); return true;
+      pokazToast("Zapisano"); await wczytaj(); return true;
     } catch (e) { bladZapisu(e); return false; }
   }
   async function usunPozycje(p) {
-    if (!window.confirm(`Usunąć pozycję „${p.opis || p.nr_fv || "bez opisu"}”?`)) return;
-    try { await usunPozycjeWplywow(p.id); pokazToast("Usunięto pozycję"); await wczytaj(); }
+    if (!window.confirm(`Usunąć transzę „${p.opis || p.nr_fv || "bez opisu"}”?`)) return;
+    try { await usunPozycjeWplywow(p.id); pokazToast("Usunięto"); await wczytaj(); }
     catch (e) { bladZapisu(e); }
   }
   async function pokazHistorie(p, k) {
-    try { setHistoria({ tytul: `${k.nazwa} — ${p.opis || p.nr_fv || "pozycja"}`, wpisy: await historiaWplywow(p.id) }); }
+    try { setHistoria({ tytul: `${k.nazwa} — ${p.opis || p.nr_fv || "transza"}`, wpisy: await historiaWplywow(p.id) }); }
     catch (e) { console.error(e); pokazToast("Nie udało się wczytać historii"); }
   }
+  const otworzKontrakt = (k) => { setTryb("kontrakty"); setFiltr((f) => ({ ...f, szukaj: k.nazwa })); setRozwiniete((r) => ({ ...r, [k.id]: true })); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
   const sel = { ...inp, width: "auto", padding: "7px 9px", fontSize: 13 };
   const thM = { padding: "6px 6px", background: "#3A3A3A", color: "#FFF", fontFamily: C.mono, fontSize: 10, fontWeight: 400, whiteSpace: "nowrap", textAlign: "right", border: "1px solid #4A4A4A" };
   const tdM = { padding: "5px 6px", border: `1px solid ${C.linia}`, fontSize: 11, textAlign: "right", whiteSpace: "nowrap", fontFamily: C.mono };
-  const thP = { padding: "7px 6px", fontFamily: C.mono, fontSize: 9.5, fontWeight: 400, letterSpacing: "0.08em", textTransform: "uppercase", color: C.szary, borderBottom: `1.5px solid ${C.czarny}`, textAlign: "left", whiteSpace: "nowrap", background: C.bialy };
-  const grupa = (tekst, n, kolor) => <th colSpan={n} style={{ ...thP, textAlign: "center", color: kolor, borderBottom: `2px solid ${kolor}`, fontWeight: 700 }}>{tekst}</th>;
+  const thP = { padding: "8px 8px", fontFamily: C.mono, fontSize: 9.5, fontWeight: 400, letterSpacing: "0.08em", textTransform: "uppercase", color: C.szary, borderBottom: `1.5px solid ${C.czarny}`, textAlign: "left", whiteSpace: "nowrap", background: C.bialy, verticalAlign: "bottom" };
+  // Nagłówek kolumny z dopiskiem, kto ją wypełnia.
+  const kol = (t, kto, prawo) => (
+    <th style={{ ...thP, textAlign: prawo ? "right" : "left" }}>
+      {kto && <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: "0.04em", color: kto === "pm" ? WPL_KTO.pm.kolor : kto === "ks" ? WPL_KTO.ks.kolor : C.szary2, marginBottom: 2 }}>
+        {kto === "pm" ? "PM" : kto === "ks" ? "KSIĘGOWOŚĆ" : kto === "pmks" ? "PM → PO FV KSIĘG." : "AUTO"}
+      </div>}
+      {t}
+    </th>
+  );
   const fmtK = (v) => (v ? wplZl(v / 1000, 0) : "");
+  const zakresRoli = jestAdmin
+    ? "Jako administrator możesz edytować wszystko."
+    : ksiegowo
+      ? "Ty uzupełniasz: numer FV, datę wystawienia, datę płatności i kwotę wg faktury oraz „Zapłacono”. Transze bez numeru FV to prognozy PM — poprawiasz je tylko w razie potrzeby."
+      : "Ty uzupełniasz: prognozę wpływu — datę płatności i kwotę netto transz bez faktury na swoich kontraktach. Gdy Księgowość wpisze numer FV, transzę prowadzi już ona (🔒).";
 
   return (
     <div style={{ fontFamily: "'Segoe UI', system-ui, sans-serif", background: C.jasny, minHeight: "100vh", color: C.czarny }}>
@@ -7578,22 +7488,17 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
         <NaglowekEkranu
           eyebrow="Finanse"
           tytul="Wpływy od kontrahentów"
-          sub="Wpływy od kontrahentów: co już wpłynęło, co ma wpłynąć z wystawionych faktur i prognozy wpływów wpisywane przez PM. Kwoty brutto, chyba że kolumna mówi inaczej. To nie jest harmonogram finansowy z raportów PM (rozkład wartości robót) — ten jest w osobnej zakładce."
+          sub="Jedna transza = jeden wiersz z datą płatności i kwotą. Bez numeru FV to prognoza PM, z numerem FV — faktura. Kwoty brutto, chyba że kolumna mówi „netto”."
           akcje={<>
             <button onClick={wczytaj} style={{ ...miniBtn, padding: "8px 14px", fontWeight: 600 }}>↻ Odśwież</button>
-            <button onClick={() => { try { eksportWplywy(widoczne, osobyMap, projMap); } catch (e) { console.error(e); pokazToast("Nie udało się zbudować pliku XLSX"); } }}
-              style={{ ...miniBtn, padding: "8px 14px", fontWeight: 600 }} title="Eksport widocznych kontraktów (wg filtrów) do Excela">⤓ XLSX</button>
+            <button onClick={() => { try { eksportWplywy(widoczne, osobyMap, pmowieKontraktu); } catch (e) { console.error(e); pokazToast("Nie udało się zbudować pliku XLSX"); } }}
+              style={{ ...miniBtn, padding: "8px 14px", fontWeight: 600 }} title="Eksport widocznych kontraktów (wg filtrów) w układzie dawnego pliku Excel">⤓ Excel</button>
             {ksiegowo && <button style={{ ...btnPrimary, padding: "9px 16px" }} onClick={() => setEdytowanyKontrakt({})}>+ Kontrakt</button>}
           </>}
         />
 
-        <div style={{ ...card, padding: "12px 16px", fontSize: 12.5, color: C.szary, lineHeight: 1.6 }}>
-          {WPL_SLOWNIK.map(([a, b]) => <div key={a}><strong style={{ color: C.czarny }}>{a}</strong> — {b}</div>)}
-          <div style={{ marginTop: 6 }}>
-            {ksiegowo
-              ? "Twoja rola: pełna edycja kontraktów, faktur i wpływów."
-              : "Twoja rola (PM): korygujesz prognozy wpływów (data, kwota netto, opis) na kontraktach swoich inwestycji. Dane faktury i wpływu uzupełnia Księgowość."}
-          </div>
+        <div style={{ ...card, padding: "12px 16px", fontSize: 13, lineHeight: 1.55, borderLeft: `6px solid ${ksiegowo && !jestAdmin ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor}` }}>
+          <strong>{jestAdmin ? "Administrator" : ksiegowo ? "Księgowość" : "PM"}:</strong> {zakresRoli}
         </div>
 
         {edytowanyKontrakt && (
@@ -7606,152 +7511,133 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
         {ladowanie && <div style={{ color: C.szary, padding: 20 }}>Ładowanie…</div>}
 
         {!ladowanie && !blad && (<>
-          <div style={{ display: "flex", gap: 0, marginBottom: 16, border: `1.5px solid ${C.czarny}`, borderRadius: 8, overflow: "hidden", width: "fit-content" }}>
-            {[["kontrakty", "Kontrakty i pozycje"], ["plan", "Planowane wpływy — co i kiedy"]].map(([v, t]) => (
-              <button key={v} onClick={() => setTryb(v)} style={{ padding: "9px 18px", border: "none", cursor: "pointer", fontWeight: 700, fontSize: 13.5, background: tryb === v ? C.czarny : C.bialy, color: tryb === v ? C.zolty : C.czarny }}>{t}</button>
-            ))}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginBottom: 16 }}>
+            <KafelekKPI etykieta="Po terminie — nie wpłynęło" wartosc={wplZl(prz.kpi.poTerminie)} akcent={prz.kpi.poTerminie > 0 ? C.czerwony : undefined} podpis={`${prz.kpi.poTerminieN} transz z minioną datą płatności`} />
+            <KafelekKPI etykieta="Do wpływu w 4 tygodnie" wartosc={wplZl(prz.kpi.za4tyg)} podpis="faktury + prognozy, od dziś" />
+            <KafelekKPI etykieta="Bez daty płatności" wartosc={wplZl(prz.kpi.bezDaty)} akcent={prz.kpi.bezDaty > 0 ? C.zoltyDeep : undefined} podpis={`${prz.kpi.bezDatyN} transz — PM: wpisz prognozowaną datę`} />
           </div>
-          {tryb === "kontrakty" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 18 }}>
-            <KafelekKPI etykieta="Oczekiwane do końca 4 kolejnych tyg." wartosc={wplZl(prz.kpi.oczekiwane5)} podpis="wpływy z FV + prognozy wpływów (brutto), łącznie z zaległymi" />
-            <KafelekKPI etykieta="Wpływy z FV po terminie" wartosc={wplZl(prz.kpi.przeterminowane)} akcent={prz.kpi.przeterminowane > 0 ? C.czerwony : undefined} podpis={`${prz.kpi.przetermN} poz. — FV po terminie płatności`} />
-            <KafelekKPI etykieta="Wpływy z FV w terminie" wartosc={wplZl(prz.kpi.wTerminie)} podpis="FV wystawione, termin jeszcze nie minął" />
-            <KafelekKPI etykieta="Prognozy wpływów bez FV" wartosc={wplZl(prz.kpi.prognozyBezFv)} akcent={prz.kpi.prognozyPrzeszle > 0 ? C.zoltyDeep : undefined} podpis={`${prz.kpi.prognozyN} poz.${prz.kpi.prognozyPrzeszle ? ` · ${prz.kpi.prognozyPrzeszle} po terminie` : ""}`} />
-            <KafelekKPI etykieta="Wpłynęło — ostatnie 30 dni" wartosc={wplZl(prz.kpi.wplynelo30)} akcent={C.zielony} />
-          </div>}
 
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
-            <input style={{ ...inp, width: 240, padding: "7px 10px", fontSize: 13 }} placeholder="Szukaj: kontrakt, nr FV, opis…" value={filtr.szukaj} onChange={(e) => setFiltr((f) => ({ ...f, szukaj: e.target.value }))} />
-            <select style={sel} value={filtr.strona} onChange={(e) => setFiltr((f) => ({ ...f, strona: e.target.value }))}><option value="">Wszystkie strony</option>{WPL_STRONY.map((s) => <option key={s}>{s}</option>)}</select>
-            <select style={sel} value={filtr.status} onChange={(e) => setFiltr((f) => ({ ...f, status: e.target.value }))}><option value="">Każdy status</option>{Object.entries(WPL_STATUS).map(([v, s]) => <option key={v} value={v}>{s.nazwa}</option>)}</select>
+            <div style={{ display: "flex", border: `1.5px solid ${C.czarny}`, borderRadius: 8, overflow: "hidden" }}>
+              {[["kontrakty", "Kontrakty"], ["kalendarz", "Kalendarz wpływów"]].map(([v, t]) => (
+                <button key={v} onClick={() => setTryb(v)} style={{ padding: "8px 16px", border: "none", cursor: "pointer", fontWeight: 700, fontSize: 13.5, background: tryb === v ? C.czarny : C.bialy, color: tryb === v ? C.zolty : C.czarny }}>{t}</button>
+              ))}
+            </div>
+            <input style={{ ...inp, width: 220, padding: "7px 10px", fontSize: 13 }} placeholder="Szukaj: kontrakt, klient, nr FV…" value={filtr.szukaj} onChange={(e) => setFiltr((f) => ({ ...f, szukaj: e.target.value }))} />
             <select style={sel} value={filtr.pm} onChange={(e) => setFiltr((f) => ({ ...f, pm: e.target.value }))}><option value="">Każdy PM</option>{pmowieWszyscy.map((i) => <option key={i} value={i}>{nazwaOsoby(osobyMap[i])}</option>)}</select>
+            <select style={sel} value={filtr.strona} onChange={(e) => setFiltr((f) => ({ ...f, strona: e.target.value }))}><option value="">Abyard / Mabudo / Urba</option>{WPL_STRONY.map((s) => <option key={s}>{s}</option>)}</select>
             {!ksiegowo && <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.moje} onChange={(e) => setFiltr((f) => ({ ...f, moje: e.target.checked }))} />Tylko moje</label>}
             <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.alerty} onChange={(e) => setFiltr((f) => ({ ...f, alerty: e.target.checked }))} />Tylko z alertami</label>
             <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.rozliczone} onChange={(e) => setFiltr((f) => ({ ...f, rozliczone: e.target.checked }))} />Pokaż rozliczone</label>
-            <span style={{ fontSize: 12, color: C.szary, marginLeft: "auto" }}>{widoczne.length} z {kontrakty.length} kontraktów</span>
           </div>
 
-          {tryb === "plan" && (
-            <ListaPlanowanychWplywow kontrakty={widoczne} dzis={dzis} osobyMap={osobyMap} pmowieKontraktu={pmowieKontraktu}
-              onOtworz={(k) => { setTryb("kontrakty"); setFiltr((f) => ({ ...f, szukaj: k.nazwa })); setRozwiniete((r) => ({ ...r, [k.id]: true })); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
-          )}
+          {tryb === "kalendarz" && <KalendarzWplywow kontrakty={widoczne} dzis={dzis} osobyMap={osobyMap} pmowieKontraktu={pmowieKontraktu} onOtworz={otworzKontrakt} />}
 
           {tryb === "kontrakty" && (<>
-          <section style={card}>
-            <div style={secTitle}><span style={{ color: C.zolty, fontWeight: 700 }}>/ </span>Wpływy w tygodniach (tys. zł brutto, tygodnie ISO pon–nd)</div>
-            <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
-              <table style={{ borderCollapse: "collapse", minWidth: "100%" }}>
-                <thead><tr>
-                  <th style={{ ...thM, textAlign: "left", background: C.czarny, color: C.zolty, position: "sticky", left: 0 }}>Rodzaj</th>
-                  <th style={thM} title="Niezapłacone wpływy z FV i prognozy z datą przed pierwszym tygodniem">Zaległe</th>
-                  {prz.tygodnie.map((t) => <th key={t} style={{ ...thM, background: t === prz.pon ? C.zoltyDeep : thM.background }} title={`od ${fmtPL(t)}`}>{wplEtykietaTygodnia(t)}<div style={{ fontSize: 8.5, opacity: 0.75 }}>{fmtPL(t).slice(0, 5)}</div></th>)}
-                  <th style={thM}>Później</th>
-                </tr></thead>
-                <tbody>
-                  {["wplyw", "naleznosc", "prognoza"].map((r) => (
-                    <tr key={r}>
-                      <td style={{ ...tdM, textAlign: "left", fontFamily: "inherit", fontWeight: 600, color: WPL_RODZAJ[r].kolor, position: "sticky", left: 0, background: C.bialy }}>{WPL_RODZAJ[r].nazwa}</td>
-                      <td style={{ ...tdM, background: prz.zalegle[r] ? "#FBECEA" : undefined }}>{fmtK(prz.zalegle[r])}</td>
-                      {prz.kolumny.map((c, i) => <td key={i} style={{ ...tdM, background: c[r] ? WPL_RODZAJ[r].tlo : undefined }}>{fmtK(c[r])}</td>)}
-                      <td style={tdM}>{fmtK(prz.pozniej[r])}</td>
+            <section style={card}>
+              <div style={secTitle}><span style={{ color: C.zolty, fontWeight: 700 }}>/ </span>Do wpływu w tygodniach — tys. zł brutto, bez zapłaconych</div>
+              <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
+                <table style={{ borderCollapse: "collapse", minWidth: "100%" }}>
+                  <thead><tr>
+                    <th style={{ ...thM, textAlign: "left", background: C.czarny, color: C.zolty, position: "sticky", left: 0 }}></th>
+                    <th style={thM} title="Niezapłacone z datą przed pierwszym tygodniem tabeli">Zaległe</th>
+                    {prz.tygodnie.map((t) => <th key={t} style={{ ...thM, background: t === prz.pon ? C.zoltyDeep : thM.background }} title={`od ${fmtPL(t)}`}>{wplEtykietaTygodnia(t)}<div style={{ fontSize: 8.5, opacity: 0.75 }}>{fmtPL(t).slice(0, 5)}</div></th>)}
+                    <th style={thM}>Później</th>
+                  </tr></thead>
+                  <tbody>
+                    {[["fv", "Faktury"], ["prognoza", "Prognozy PM"]].map(([r, t]) => (
+                      <tr key={r}>
+                        <td style={{ ...tdM, textAlign: "left", fontFamily: "inherit", fontWeight: 700, color: WPL_STAN[r].kolor, position: "sticky", left: 0, background: C.bialy }}>{t}</td>
+                        <td style={{ ...tdM, background: prz.zalegle[r] ? "#FBECEA" : undefined }}>{fmtK(prz.zalegle[r])}</td>
+                        {prz.kolumny.map((c, i) => <td key={i} style={{ ...tdM, background: c[r] ? WPL_STAN[r].tlo : undefined }}>{fmtK(c[r])}</td>)}
+                        <td style={tdM}>{fmtK(prz.pozniej[r])}</td>
+                      </tr>
+                    ))}
+                    <tr>
+                      <td style={{ ...tdM, textAlign: "left", fontFamily: "inherit", fontWeight: 800, position: "sticky", left: 0, background: C.jasny }}>Razem</td>
+                      <td style={{ ...tdM, fontWeight: 700, background: C.jasny }}>{fmtK(prz.zalegle.fv + prz.zalegle.prognoza)}</td>
+                      {prz.kolumny.map((c, i) => <td key={i} style={{ ...tdM, fontWeight: 700, background: C.jasny }}>{fmtK(c.fv + c.prognoza)}</td>)}
+                      <td style={{ ...tdM, fontWeight: 700, background: C.jasny }}>{fmtK(prz.pozniej.fv + prz.pozniej.prognoza)}</td>
                     </tr>
-                  ))}
-                  <tr>
-                    <td style={{ ...tdM, textAlign: "left", fontFamily: "inherit", fontWeight: 800, position: "sticky", left: 0, background: C.jasny }}>Razem</td>
-                    <td style={{ ...tdM, fontWeight: 700, background: C.jasny }}>{fmtK(prz.zalegle.naleznosc + prz.zalegle.prognoza)}</td>
-                    {prz.kolumny.map((c, i) => <td key={i} style={{ ...tdM, fontWeight: 700, background: C.jasny }}>{fmtK(c.wplyw + c.naleznosc + c.prognoza)}</td>)}
-                    <td style={{ ...tdM, fontWeight: 700, background: C.jasny }}>{fmtK(prz.pozniej.wplyw + prz.pozniej.naleznosc + prz.pozniej.prognoza)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            {(prz.bezDaty.naleznosc + prz.bezDaty.prognoza) > 0 && (
-              <div style={{ fontSize: 12, color: C.zoltyDeep, marginTop: 8 }}>Bez daty (poza tabelą): {wplZl(prz.bezDaty.naleznosc + prz.bezDaty.prognoza)} zł brutto — uzupełnij termin płatności lub datę prognozy.</div>
-            )}
-          </section>
+                  </tbody>
+                </table>
+              </div>
+            </section>
 
-          {widoczne.length === 0 && <div style={{ ...card, color: C.szary, textAlign: "center" }}>Brak kontraktów dla wybranych filtrów.</div>}
+            <div style={{ fontSize: 12, color: C.szary, margin: "0 0 10px" }}>{widoczne.length} z {kontrakty.length} kontraktów · kliknij kontrakt, aby zobaczyć transze</div>
+            {widoczne.length === 0 && <div style={{ ...card, color: C.szary, textAlign: "center" }}>Brak kontraktów dla wybranych filtrów.</div>}
 
-          {widoczne.map((k) => {
-            const ps = wplPodsumowanieKontraktu(k);
-            const otw = !!rozwiniete[k.id];
-            const pm = jestPmKontraktu(k);
-            const mozeDodac = ksiegowo || pm;
-            const al = wplAlertyKontraktu(k, dzis, projMap);
-            const aktywny = wplKontraktAktywny(k, projMap);
-            const st = WPL_STATUS[k.status] || { nazwa: k.status, kolor: C.linia };
-            return (
-              <section key={k.id} style={{ ...card, padding: 0, overflow: "hidden", opacity: k.rozliczony ? 0.75 : 1 }}>
-                <div onClick={() => setRozwiniete((r) => ({ ...r, [k.id]: !r[k.id] }))}
-                  style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", cursor: "pointer", borderLeft: `8px solid ${st.kolor}`, flexWrap: "wrap" }}>
-                  <span style={{ fontFamily: C.mono, color: C.szary }}>{otw ? "▾" : "▸"}</span>
-                  <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 15 }}>{k.nazwa}</div>
-                    <div style={{ fontSize: 12, color: C.szary, marginTop: 2 }}>
-                      {k.strona} · {st.nazwa}{k.projekt_id ? "" : " · nazwa robocza — bez powiązania z inwestycją"}
-                      {pmowieKontraktu(k).length > 0 && ` · PM: ${pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ")}`}
+            {widoczne.map((k) => {
+              const ps = wplPodsumowanieKontraktu(k);
+              const al = wplAlertyKontraktu(k, dzis, projMap);
+              const otw = !!rozwiniete[k.id];
+              const moj = jestPmKontraktu(k);
+              const st = WPL_STATUS[k.status] || { nazwa: k.status, kolor: C.linia };
+              const wart = wplNum(k.wartosc_netto) || 0;
+              let narast = 0;
+              return (
+                <section key={k.id} style={{ ...card, padding: 0, overflow: "hidden", opacity: k.rozliczony ? 0.7 : 1 }}>
+                  <div onClick={() => setRozwiniete((r) => ({ ...r, [k.id]: !r[k.id] }))}
+                    style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 18px", cursor: "pointer", borderLeft: `8px solid ${st.kolor}`, flexWrap: "wrap" }}>
+                    <span style={{ fontFamily: C.mono, color: C.szary }}>{otw ? "▾" : "▸"}</span>
+                    <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 15 }}>{k.nazwa}</div>
+                      <div style={{ fontSize: 12, color: C.szary, marginTop: 2 }}>
+                        {k.strona} · {st.nazwa}{k.projekt_id ? "" : " · nazwa robocza"}
+                        {pmowieKontraktu(k).length > 0 && ` · PM: ${pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ")}`}
+                      </div>
                     </div>
-                  </div>
-                  <div style={{ textAlign: "right", fontSize: 12, color: C.szary, lineHeight: 1.5 }}>
-                    <div>Wartość netto: <strong style={{ color: C.czarny }}>{wplZl(ps.wartNetto)} zł</strong></div>
-                    <div>Zafakturowano: <strong style={{ color: C.czarny }}>{ps.procFaktur == null ? "—" : `${Math.round(ps.procFaktur * 100)}%`}</strong> · Wpłynęło: <strong style={{ color: C.zielony }}>{ps.procWplyw == null ? "—" : `${Math.round(ps.procWplyw * 100)}%`}</strong> ({wplZl(ps.wplynelo)} zł brutto)</div>
-                  </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {al.przeterminowane > 0 && <Chip wariant="warn" title="Pozycje po terminie płatności FV lub po dacie prognozy">{al.przeterminowane} po terminie</Chip>}
-                    {al.brakPrognozy && <Chip wariant="hold" title={al.brakPrognozy}>brak prognozy</Chip>}
-                    {!aktywny && !k.rozliczony && <Chip title="Inwestycja zakończona w generatorze — bez alertów">inwestycja zakończona</Chip>}
-                    {ps.doRozliczenia && <Chip wariant="ok" title="Wpływy pokrywają wartość brutto — Księgowość może oznaczyć kontrakt jako rozliczony">do rozliczenia</Chip>}
-                    {k.rozliczony && <Chip>rozliczony</Chip>}
-                    {pm && !ksiegowo && <Chip wariant="hold">mój</Chip>}
-                  </div>
-                  {ksiegowo && <button style={miniBtn} onClick={(e) => { e.stopPropagation(); setEdytowanyKontrakt(k); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edytuj kontrakt</button>}
-                </div>
-                {otw && (
-                  <div style={{ padding: "0 18px 16px" }}>
-                    {al.brakPrognozy && <div style={{ fontSize: 12.5, color: C.zoltyDeep, background: C.zoltyJasny, border: `1px solid ${C.zolty}`, borderRadius: 6, padding: "7px 10px", margin: "0 0 8px" }}>⚠ {al.brakPrognozy}</div>}
-                    {k.uwagi && <div style={{ fontSize: 12.5, color: C.szary, margin: "0 0 8px" }}>Uwagi: {k.uwagi}</div>}
-                    <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
-                      <table style={{ borderCollapse: "collapse", minWidth: "100%" }}>
-                        <thead>
-                          <tr>
-                            <th colSpan={2} style={thP}></th>
-                            {grupa("Prognoza wpływu · PM", 2, C.szary)}
-                            {grupa("Faktura · Księgowość", 6, "#B9791A")}
-                            {grupa("Wpływ · Księgowość", 3, C.zielony)}
-                            <th style={{ ...thP, position: "sticky", right: 0 }}></th>
-                          </tr>
-                          <tr>
-                            <th style={thP}>L.p.</th><th style={thP}>Opis</th>
-                            <th style={thP}>Data</th><th style={{ ...thP, textAlign: "right" }}>Netto</th>
-                            <th style={thP}>Nr FV</th><th style={thP}>Wystawiona</th><th style={thP}>Termin</th><th style={{ ...thP, textAlign: "right" }}>Netto</th><th style={thP}>VAT</th><th style={{ ...thP, textAlign: "right" }}>Brutto</th>
-                            <th style={thP}>Zapłacono</th><th style={{ ...thP, textAlign: "right" }}>Kwota</th><th style={thP}>Data</th>
-                            <th style={{ ...thP, position: "sticky", right: 0 }}></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(k.pozycje || []).map((p) => (
-                            <WierszPozycjiWplywow key={p.id} poz={p} kontrakt={k} dzis={dzis} edytujPrognoze={pm} edytujKsiegowo={ksiegowo} alertPoz={al.pozycje[p.id]}
-                              onZapisz={(d) => zapiszPozycje(k, d)} onUsun={usunPozycje} onHistoria={ksiegowo ? (x) => pokazHistorie(x, k) : null} />
-                          ))}
-                          {nowePozycje[k.id] && (
-                            <WierszPozycjiWplywow nowa poz={{ lp: (k.pozycje || []).length + 1, status_zaplaty: "NIE" }} kontrakt={k} dzis={dzis} edytujPrognoze={pm} edytujKsiegowo={ksiegowo}
-                              onZapisz={(d) => zapiszPozycje(k, d)} onUsun={() => {}} onAnulujNowa={() => setNowePozycje((x) => ({ ...x, [k.id]: false }))} />
-                          )}
-                          {(k.pozycje || []).length === 0 && !nowePozycje[k.id] && (
-                            <tr><td colSpan={14} style={{ padding: 12, fontSize: 12.5, color: C.szary, fontStyle: "italic" }}>Brak pozycji.{mozeDodac ? " Dodaj transzę / prognozę wpływu poniżej." : ""}</td></tr>
-                          )}
-                        </tbody>
-                      </table>
+                    <div style={{ textAlign: "right", fontSize: 12, color: C.szary, lineHeight: 1.5 }}>
+                      <div>Wartość netto: <strong style={{ color: C.czarny }}>{wplZl(ps.wartNetto)} zł</strong></div>
+                      <div>Zapłacono: <strong style={{ color: C.zielony }}>{ps.procZaplacono == null ? "—" : `${Math.round(ps.procZaplacono * 100)}%`}</strong> · do zapłaty: <strong style={{ color: C.czarny }}>{wplZl(ps.doZaplaty)} zł</strong></div>
                     </div>
-                    {mozeDodac && !nowePozycje[k.id] && (
-                      <button style={{ ...miniBtn, marginTop: 10 }} onClick={() => setNowePozycje((x) => ({ ...x, [k.id]: true }))}>
-                        + {ksiegowo ? "Pozycja (transza / FV)" : "Prognoza wpływu"}
-                      </button>
-                    )}
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {al.liczbaPoTerminie > 0 && <Chip wariant="warn" title="Niezapłacone transze z minioną datą płatności">{al.liczbaPoTerminie} po terminie</Chip>}
+                      {al.brakPrognozy && <Chip wariant="hold" title={al.brakPrognozy}>brak prognozy</Chip>}
+                      {ps.doRozliczenia && <Chip wariant="ok" title="Zapłacono całą wartość brutto — Księgowość może oznaczyć jako rozliczony">do rozliczenia</Chip>}
+                      {k.rozliczony && <Chip>rozliczony</Chip>}
+                      {moj && !ksiegowo && <Chip wariant="hold">mój</Chip>}
+                    </div>
+                    {ksiegowo && <button style={miniBtn} onClick={(e) => { e.stopPropagation(); setEdytowanyKontrakt(k); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edytuj kontrakt</button>}
                   </div>
-                )}
-              </section>
-            );
-          })}
+                  {otw && (
+                    <div style={{ padding: "0 18px 16px" }}>
+                      {al.brakPrognozy && <div style={{ fontSize: 12.5, color: C.zoltyDeep, background: C.zoltyJasny, border: `1px solid ${C.zolty}`, borderRadius: 6, padding: "7px 10px", margin: "0 0 8px" }}>⚠ {al.brakPrognozy}</div>}
+                      {k.uwagi && <div style={{ fontSize: 12.5, color: C.szary, margin: "0 0 8px" }}>Uwagi: {k.uwagi}</div>}
+                      <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
+                        <table style={{ borderCollapse: "collapse", width: "100%" }}>
+                          <thead><tr>
+                            {kol("L.p.")}{kol("Opis", "pm")}{kol("Numer FV", "ks")}{kol("Data wystawienia", "ks")}{kol("Data płatności", "pmks")}
+                            {kol("Netto [zł]", "pmks", true)}{kol("Brutto [zł]", "auto", true)}{kol("Zapłacono", "ks")}{kol("Zaawans.", null, true)}
+                            <th style={thP}></th>
+                          </tr></thead>
+                          <tbody>
+                            {(k.pozycje || []).map((p) => {
+                              narast += wplNum(p.netto) || 0;
+                              return <WierszTranszy key={p.id} poz={p} kontrakt={k} rola={rola} mojKontrakt={moj} dzis={dzis}
+                                poTerminie={al.poTerminie[p.id]} narastajaco={wart ? narast / wart : null}
+                                onZapisz={(d) => zapiszPozycje(k, d)} onUsun={usunPozycje} onHistoria={ksiegowo ? (x) => pokazHistorie(x, k) : null} />;
+                            })}
+                            {nowePozycje[k.id] && (
+                              <WierszTranszy nowa poz={{ lp: (k.pozycje || []).length + 1, status_zaplaty: "NIE" }} kontrakt={k} rola={rola} mojKontrakt={moj} dzis={dzis}
+                                onZapisz={(d) => zapiszPozycje(k, d)} onUsun={() => {}} onAnulujNowa={() => setNowePozycje((x) => ({ ...x, [k.id]: false }))} />
+                            )}
+                            {(k.pozycje || []).length === 0 && !nowePozycje[k.id] && (
+                              <tr><td colSpan={10} style={{ padding: 12, fontSize: 12.5, color: C.szary, fontStyle: "italic" }}>Brak transz.</td></tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                      {(ksiegowo || moj) && !nowePozycje[k.id] && (
+                        <button style={{ ...miniBtn, marginTop: 10, fontWeight: 700 }} onClick={() => setNowePozycje((x) => ({ ...x, [k.id]: true }))}>
+                          + {ksiegowo ? "Transza" : "Prognoza wpływu (transza bez FV)"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
           </>)}
         </>)}
 

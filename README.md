@@ -101,8 +101,8 @@ Skrzynki nadawcze: `przypomnienia-raporty` — **`tech@abyard.pl`** (od 10.2026)
 | Rola (`uzytkownicy.rola`) | Dostęp |
 |---|---|
 | `admin` | wszystko, w tym panel admina i nadawanie ról |
-| `pm` | raporty swoich inwestycji, archiwum, Harmonogram finansowy, Wpływy: podgląd wszystkiego, prognozy wpływów tylko na swoich kontraktach (do zapłaty) |
-| `ksiegowosc` | **wyłącznie** moduł Wpływy od kontrahentów: kontrakty, FV, wpływy, historia zmian; brak raportów i archiwum |
+| `pm` | raporty swoich inwestycji, archiwum, Harmonogram finansowy, Kto co prowadzi; Wpływy: podgląd wszystkiego, prognozy (transze bez FV, niezapłacone) tylko na swoich kontraktach |
+| `ksiegowosc` | moduł Wpływy od kontrahentów (kontrakty, FV, zapłaty, historia zmian) i podgląd „Kto co prowadzi”; brak raportów i archiwum |
 | `oczekuje` | nowe konto — po zalogowaniu ekran „Oczekiwanie na nadanie uprawnień”, w bazie nie widzi żadnych danych |
 
 Każde nowe konto dostaje rolę `oczekuje` (wymusza to trigger w bazie, niezależnie od tego, co wyśle
@@ -115,12 +115,16 @@ klient). Rolę nadaje admin w panelu admina. Zmiany roli przez nie-admina blokuj
 |---|---|---|---|
 | **Przerób** | wartość umowy × % zaawansowania prac | raport PM | PM |
 | **Harmonogram finansowy** | wartość robót rozłożona w czasie wg harmonogramu budowy (dawniej „Cashflow”) — **to nie są pieniądze od klienta** | raport PM, zakładka Harmonogram finansowy | PM |
-| **Prognoza wpływu** | spodziewana data i kwota zapłaty klienta za transzę / FV | Wpływy od kontrahentów | PM |
-| **Wpływ z FV** | oczekiwany wpływ za wystawioną, niezapłaconą fakturę (w terminie / po terminie) | Wpływy od kontrahentów | Księgowość |
-| **Wpływ** | faktycznie zaksięgowana zapłata klienta | Wpływy od kontrahentów | Księgowość |
+| **Prognoza wpływu** | transza bez numeru FV: spodziewana data płatności i kwota netto | Wpływy od kontrahentów | PM |
+| **Faktura** | transza z numerem FV: data wystawienia, data płatności i kwota wg FV | Wpływy od kontrahentów | Księgowość |
+| **Wpłynęło** | transza oznaczona „Zapłacono: TAK” (data płatności = data wpływu) | Wpływy od kontrahentów | Księgowość |
 
-W macierzy tygodniowej każda pozycja trafia do jednej kategorii: wpłynęło (jeśli zapłacona) → wpływ z FV
-(jeśli jest FV: termin płatności, kwota brutto) → prognoza wpływu (prognoza netto × (1 + VAT)).
+Model jak w dawnym pliku Excel: **jeden wiersz = jedna transza** z jedną datą płatności i jedną kwotą
+(netto; brutto liczone z VAT kontraktu, domyślnie 8%). Pusty numer FV = prognoza PM. Gdy Księgowość wpisze
+numer FV, transza jest zablokowana dla PM (pilnuje tego baza). Zapłacono: tylko TAK/NIE, bez płatności
+częściowych. Alerty: niezapłacona transza po dacie płatności oraz aktywna inwestycja bez prognozy
+najbliższego wpływu. Zakładka „Kalendarz wpływów” pokazuje niezapłacone transze tydzień po tygodniu.
+Eksport „⤓ Excel” odtwarza układ pliku „CASH FLOW WPŁYWY Z FV” (Arkusz1 + DANE LEGENDA).
 Tygodnie liczone wg ISO 8601 (poniedziałek–niedziela), więc numery mogą różnić się o 1 od
 `TYDZIEŃ.NUM(…;1)` ze starego pliku Excel.
 
@@ -143,7 +147,8 @@ select tgname from pg_trigger where tgrelid = 'public.uzytkownicy'::regclass and
 
 Skrypt:
 - zastępuje CHECK na `uzytkownicy.rola` wersją z `ksiegowosc` i `oczekuje`, ustawia domyślną rolę `oczekuje`;
-- tworzy tabele `wplywy_kontrakty`, `wplywy_pozycje`, `wplywy_historia` z RLS, strażnikiem pól FV/wpływu i audytem;
+- tworzy tabele `wplywy_kontrakty`, `wplywy_pozycje`, `wplywy_historia` z RLS, strażnikiem uprawnień PM i audytem;
+- sekcja 8 usuwa kolumny starego modelu (`prognoza_*`, `kwota_wplywu`, `data_wplywu`) — uruchamiać dopiero po wdrożeniu nowej wersji aplikacji;
 - dokłada polityki `AS RESTRICTIVE` na `raporty`, `udostepnienia`, `projekty`, `przypisania` (Księgowość i konta
   oczekujące bez dostępu do raportów). Publiczne linki do raportów działają dalej — idą przez funkcję
   `SECURITY DEFINER` `raport_po_tokenie`.

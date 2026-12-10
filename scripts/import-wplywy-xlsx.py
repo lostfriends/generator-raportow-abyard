@@ -13,9 +13,10 @@ Wejście pomocnicze (eksport z SQL Editor → CSV):
   --osoby:    select id, email, imie_nazwisko from uzytkownicy;
 
 Zasady interpretacji (zgodne z mailami K. Darula z 25.11 i 07.12.2026):
-  - Zapłacono = TAK         → FV + wpływ (kwota = brutto, data wpływu = data płatności — Excel nie ma daty wpłaty),
-  - NIE + numer FV          → należność (FV wystawiona, niezapłacona),
-  - NIE bez numeru FV       → prognoza wpływu (data = data płatności, kwota = netto).
+  Model „jak w Excelu”: jeden wiersz = jedna transza (data płatności + kwota netto/brutto).
+  - numer FV               → faktura (nr, data wystawienia, data płatności, kwota),
+  - bez numeru FV          → prognoza PM (data płatności, kwota),
+  - Zapłacono TAK / NIE    → przepisane bez zmian (TAK: data płatności = data wpływu).
   - Status: kolor wypełnienia nagłówka wg arkusza „DANE LEGENDA”; szare tło (motyw 0) nie jest w legendzie —
     wtedy kolor z kolumny F albo „podpisany” (do przejrzenia).
   - Rozliczony („wyszarzony”): szara czcionka nagłówka (motyw 0, odcień −25%) albo ukryty wiersz.
@@ -190,24 +191,16 @@ def wczytaj(sciezka):
             anomalia(r, k["nazwa"], "brutto", f"brutto {brutto:.2f} ≠ netto {netto:.2f} × {1+stawka/100:.2f} "
                      f"= {netto*(1+stawka/100):.2f} — zaimportowano brutto z pliku")
         jest_fv = bool(nr and NR_FV.search(nr))
-        p = {"wiersz": r, "lp": None, "opis": None, "prognoza_data": None, "prognoza_netto": None,
-             "nr_fv": None, "data_wystawienia": None, "termin_platnosci": None, "netto": None,
-             "stawka_vat": None, "brutto": None, "status_zaplaty": "NIE", "kwota_wplywu": None,
-             "data_wplywu": None, "rodzaj": None}
-        if zap == "TAK":
-            p.update(nr_fv=nr if jest_fv else None, opis=None if jest_fv else (nr or None),
-                     data_wystawienia=d_wyst, termin_platnosci=d_plat, netto=netto, stawka_vat=stawka,
-                     brutto=brutto, status_zaplaty="TAK", kwota_wplywu=brutto, data_wplywu=d_plat or d_wyst,
-                     rodzaj="wpływ")
-            if not jest_fv:
-                anomalia(r, k["nazwa"], "TAK bez nr FV", f"„{nr}” — zapłata bez numeru FV, do uzupełnienia przez Księgowość")
-        elif jest_fv:
-            p.update(nr_fv=nr, data_wystawienia=d_wyst, termin_platnosci=d_plat, netto=netto,
-                     stawka_vat=stawka, brutto=brutto, rodzaj="należność")
-        else:
-            p.update(opis=nr or None, prognoza_data=d_plat or d_wyst, prognoza_netto=netto, rodzaj="prognoza wpływu")
-            if d_wyst and not jest_fv:
-                anomalia(r, k["nazwa"], "prognoza z datą wystawienia", f"„{nr}” ma datę wystawienia {d_wyst}, ale brak nr FV")
+        # Model „jak w Excelu”: jedna data płatności + kwota; pusty nr FV = prognoza PM.
+        p = {"wiersz": r, "lp": None, "opis": None if jest_fv else (nr or None),
+             "nr_fv": nr if jest_fv else None, "data_wystawienia": d_wyst if jest_fv else None,
+             "termin_platnosci": d_plat or (None if jest_fv else d_wyst), "netto": netto, "stawka_vat": stawka,
+             "brutto": brutto, "status_zaplaty": "TAK" if zap == "TAK" else "NIE",
+             "rodzaj": "zapłacono" if zap == "TAK" else ("faktura" if jest_fv else "prognoza")}
+        if zap == "TAK" and not jest_fv:
+            anomalia(r, k["nazwa"], "TAK bez nr FV", f"„{nr}” — zapłata bez numeru FV, do uzupełnienia przez Księgowość")
+        if d_wyst and not jest_fv:
+            anomalia(r, k["nazwa"], "prognoza z datą wystawienia", f"„{nr}” ma datę wystawienia {d_wyst}, ale brak nr FV")
         if zap not in ("TAK", "NIE"):
             anomalia(r, k["nazwa"], "zapłacono", f"wartość „{v(8)}” — przyjęto NIE")
         k["pozycje"].append(p)
@@ -218,7 +211,7 @@ def wczytaj(sciezka):
         if k["de"]:
             continue
         if k["wartosc_netto"] is None:
-            k["wartosc_netto"] = round(sum((p["netto"] or p["prognoza_netto"] or 0) for p in k["pozycje"]), 2) or None
+            k["wartosc_netto"] = round(sum((p["netto"] or 0) for p in k["pozycje"]), 2) or None
         if not k["strona"]:
             anomalia(k["wiersz"], k["nazwa"], "strona", "brak strony (Abyard/Mabudo/URBA) — przyjęto ABYARD")
             k["strona"] = "ABYARD"
@@ -312,8 +305,8 @@ def main():
         w.writerows(x for x in anomalie if not DE.search(x["kontrakt"]))
 
     with open(os.path.join(a.wyjscie, "pozycje_podglad.csv"), "w", newline="", encoding="utf-8-sig") as f:
-        pola = ["wiersz", "lp", "rodzaj", "opis", "prognoza_data", "prognoza_netto", "nr_fv", "data_wystawienia",
-                "termin_platnosci", "netto", "stawka_vat", "brutto", "status_zaplaty", "kwota_wplywu", "data_wplywu"]
+        pola = ["wiersz", "lp", "rodzaj", "opis", "nr_fv", "data_wystawienia",
+                "termin_platnosci", "netto", "stawka_vat", "brutto", "status_zaplaty"]
         w = csv.writer(f, delimiter=";")
         w.writerow(["kontrakt", *pola])
         for k in pl:
@@ -322,11 +315,11 @@ def main():
 
     # sumy kontrolne
     poz = [p for k in pl for p in k["pozycje"]]
-    zapl = sum(p["kwota_wplywu"] or 0 for p in poz)
-    nal = sum(p["brutto"] or 0 for p in poz if p["rodzaj"] == "należność")
-    prog = sum(p["prognoza_netto"] or 0 for p in poz if p["rodzaj"] == "prognoza wpływu")
+    zapl = sum(p["brutto"] or 0 for p in poz if p["rodzaj"] == "zapłacono")
+    nal = sum(p["brutto"] or 0 for p in poz if p["rodzaj"] == "faktura")
+    prog = sum(p["netto"] or 0 for p in poz if p["rodzaj"] == "prognoza")
     print(f"Kontrakty: {len(kontrakty)} (pominięte DE: {len(kontrakty) - len(pl)}), pozycje: {len(poz)}")
-    print(f"Wpłynęło brutto: {zapl:,.2f} zł | należności brutto: {nal:,.2f} zł | prognozy netto: {prog:,.2f} zł")
+    print(f"Wpłynęło brutto: {zapl:,.2f} zł | FV niezapłacone brutto: {nal:,.2f} zł | prognozy netto: {prog:,.2f} zł")
     print(f"Anomalie: {sum(1 for x in anomalie if not DE.search(x['kontrakt']))} → {a.wyjscie}/raport_anomalii.csv")
 
     if not a.mapowanie:
@@ -362,12 +355,11 @@ def main():
         n_k += 1
         for p in k["pozycje"]:
             linie.append(
-                "insert into public.wplywy_pozycje (kontrakt_id, lp, opis, prognoza_data, prognoza_netto, nr_fv, "
-                "data_wystawienia, termin_platnosci, netto, stawka_vat, brutto, status_zaplaty, kwota_wplywu, data_wplywu) "
+                "insert into public.wplywy_pozycje (kontrakt_id, lp, opis, nr_fv, "
+                "data_wystawienia, termin_platnosci, netto, stawka_vat, brutto, status_zaplaty) "
                 "values (" + ", ".join(sql_lit(p[x]) if x != "kontrakt_id" else sql_lit(kid) for x in [
-                    "kontrakt_id", "lp", "opis", "prognoza_data", "prognoza_netto", "nr_fv", "data_wystawienia",
-                    "termin_platnosci", "netto", "stawka_vat", "brutto", "status_zaplaty", "kwota_wplywu",
-                    "data_wplywu"]) + ");")
+                    "kontrakt_id", "lp", "opis", "nr_fv", "data_wystawienia",
+                    "termin_platnosci", "netto", "stawka_vat", "brutto", "status_zaplaty"]) + ");")
             n_p += 1
     linie.append("commit;")
     with open(os.path.join(a.wyjscie, "import_wplywy.sql"), "w", encoding="utf-8") as f:

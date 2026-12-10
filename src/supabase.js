@@ -942,13 +942,13 @@ export async function poprzedniRaportDoAnalizy(projektId, numer) {
 /* ===========================================================================
    WPŁYWY OD KONTRAHENTÓW (faktury i zapłaty — NIE mylić z harmonogramem
    finansowym z raportów). Uprawnienia egzekwuje baza (supabase/wplywy.sql):
-   PM zmienia tylko prognozę wpływu, Księgowość/Admin — fakturę i wpływ.
+   PM zmienia tylko transze bez FV (prognozy), Księgowość/Admin — wszystko.
    =========================================================================== */
 const POLA_KONTRAKTU = ["projekt_id", "nazwa", "strona", "status", "wartosc_netto", "stawka_vat",
   "data_zakonczenia", "sprzedawca", "pm_id", "rozliczony", "uwagi"];
-const POLA_PROGNOZY = ["kontrakt_id", "lp", "opis", "prognoza_data", "prognoza_netto"];
-const POLA_KSIEGOWE = ["nr_fv", "data_wystawienia", "termin_platnosci", "netto", "stawka_vat", "brutto",
-  "status_zaplaty", "kwota_wplywu", "data_wplywu"];
+// Model „jak w Excelu”: transza = data płatności + kwota. Bez nr FV = prognoza PM.
+const POLA_PM = ["kontrakt_id", "lp", "opis", "termin_platnosci", "netto", "stawka_vat"];
+const POLA_KSIEGOWE = ["nr_fv", "data_wystawienia", "brutto", "status_zaplaty"];
 
 // Puste stringi z formularza -> null (kolumny date/numeric nie przyjmą "").
 function wybierz(obj, pola) {
@@ -1013,9 +1013,9 @@ export async function usunKontraktWplywow(id) {
   if (error) throw error;
 }
 
-// tryb "pm": wysyłamy WYŁĄCZNIE pola prognozy — baza i tak odrzuci resztę.
+// tryb "pm": wysyłamy WYŁĄCZNIE pola prognozy (brutto liczy baza) — resztę baza odrzuci.
 export async function zapiszPozycjeWplywow(p, { tryb = "pm" } = {}) {
-  const pola = tryb === "ksiegowosc" ? [...POLA_PROGNOZY, ...POLA_KSIEGOWE] : POLA_PROGNOZY;
+  const pola = tryb === "ksiegowosc" ? [...POLA_PM, ...POLA_KSIEGOWE] : POLA_PM;
   const wiersz = wybierz(p, pola);
   if (p.id) delete wiersz.kontrakt_id;
   const q = p.id
