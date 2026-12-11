@@ -224,7 +224,13 @@ begin
     raise exception 'Numer FV, datę wystawienia i zapłatę uzupełnia Księgowość' using errcode = '42501';
   end if;
   select coalesce(new.stawka_vat, k.stawka_vat, 8) into vat from public.wplywy_kontrakty k where k.id = new.kontrakt_id;
-  new.brutto := case when new.netto is null then null else round(new.netto * (1 + vat / 100), 2) end;
+  -- PM może wpisać brutto (netto liczy się w aplikacji z brutto) — zostaje, jeśli zgadza się
+  -- z netto × (1 + VAT) co do grosza; w każdym innym przypadku brutto liczy się z netto.
+  if new.netto is null then
+    new.brutto := null;
+  elsif new.brutto is null or abs(new.brutto - new.netto * (1 + vat / 100)) > 0.01 then
+    new.brutto := round(new.netto * (1 + vat / 100), 2);
+  end if;
   return new;
 end $$;
 

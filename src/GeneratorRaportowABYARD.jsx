@@ -7307,6 +7307,10 @@ function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, nar
     if (pole === "netto" || pole === "stawka_vat") {
       const net = wplNum(n.netto);
       n.brutto = net == null ? null : Math.round(net * (1 + wplVat(n, kontrakt) / 100) * 100) / 100;
+    } else if (pole === "brutto") {
+      // wpisane brutto -> netto wg stawki VAT (brutto zostaje dokładnie takie, jak wpisane)
+      const bru = wplNum(n.brutto);
+      n.netto = bru == null ? null : Math.round(bru / (1 + wplVat(n, kontrakt) / 100) * 100) / 100;
     }
     return n;
   });
@@ -7330,7 +7334,7 @@ function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, nar
             <option value="">{`${wplNum(kontrakt.stawka_vat) ?? 8}%`}</option>{[8, 23, 0].map((v) => <option key={v} value={v}>{v}%</option>)}
           </select>}
         </td>
-        <td data-l="Brutto [zł]" style={{ ...td, textAlign: "right" }}>{ks ? pole("brutto", "number", 115, true) : <span title={`netto + VAT ${vat}%`}>{wplZl(wplNum(d.brutto), 2)}</span>}</td>
+        <td data-l="Brutto [zł]" style={{ ...td, textAlign: "right" }}><span title={`brutto = netto + VAT ${vat}% — wpisz jedną z kwot, druga przeliczy się sama`}>{pole("brutto", "number", 115, true)}</span></td>
         <td data-l="Zapłacono" style={td}>
           {ks
             ? <select style={{ ...ci, width: 72 }} value={d.status_zaplaty === "TAK" ? "TAK" : "NIE"} onChange={(e) => u("status_zaplaty", e.target.value)}><option>NIE</option><option>TAK</option></select>
