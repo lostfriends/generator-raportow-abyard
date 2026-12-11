@@ -6985,6 +6985,9 @@ const wplVat = (poz, k) => wplNum(poz.stawka_vat) ?? wplNum(k?.stawka_vat) ?? 8;
 const wplMaFv = (poz) => !!(poz.nr_fv && String(poz.nr_fv).trim());
 const wplZaplacona = (poz) => poz.status_zaplaty === "TAK";
 const wplBrutto = (poz, k) => wplNum(poz.brutto) ?? (wplNum(poz.netto) != null ? Math.round(wplNum(poz.netto) * (1 + wplVat(poz, k) / 100) * 100) / 100 : null);
+// Zapłacona transza jest zafakturowana, nawet gdy numeru FV nie wpisano. Liczone na bieżąco:
+// odznaczenie „Zapłacono” bez numeru FV przywraca prognozę.
+const wplJestFv = (poz) => wplMaFv(poz) || wplZaplacona(poz);
 const wplStanPozycji = (poz) => (wplZaplacona(poz) ? "zaplacono" : wplMaFv(poz) ? "fv" : "prognoza");
 
 // Data ISO + n dni (bez stref czasowych — operujemy na samych datach).
@@ -7176,7 +7179,7 @@ function eksportWplywy(kontrakty, osobyMap, pmowieKontraktu) {
       w.push([
         num(p.lp ?? idx + 1, c("center")),
         txt(inicjaly, c("center")),
-        txt(wplMaFv(p) ? p.nr_fv : (p.opis ? `prognoza: ${p.opis}` : "prognoza"), c("left", { wrap: true })),
+        txt(wplMaFv(p) ? p.nr_fv : wplJestFv(p) ? "FV (nr nieuzupełniony)" : (p.opis ? `prognoza: ${p.opis}` : "prognoza"), c("left", { wrap: true })),
         p.data_wystawienia ? dat(p.data_wystawienia, c("center", { fmt: DATA })) : { s: c("center", { fmt: DATA }) },
         p.termin_platnosci ? dat(p.termin_platnosci, c("center", { fmt: DATA, ...(poTerminie ? { font: { b: true, color: "FFC0392B" } } : {}) })) : { s: c("center", { fmt: DATA }) },
         wplNum(p.netto) != null ? num(wplNum(p.netto), c("right", { fmt: ZL })) : { s: c("right", { fmt: ZL }) },
@@ -7358,8 +7361,8 @@ function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, nar
       <td data-l="L.p." style={{ ...td, borderLeft: `4px solid ${czerw ? C.czerwony : "transparent"}` }}>{poz.lp ?? ""}</td>
       <td className="wpl-szer" data-l="Opis" style={{ ...td, whiteSpace: "normal", minWidth: 120 }}>{poz.opis || ""}</td>
       <td data-l="Numer FV" style={td}>
-        <span style={{ display: "inline-block", padding: "1px 7px", borderRadius: 10, fontSize: 11, fontWeight: 700, background: stan.tlo, color: stan.kolor, marginRight: 6 }}>{wplMaFv(poz) ? "FV" : "Prognoza"}</span>
-        {wplMaFv(poz) ? poz.nr_fv : ""}
+        <span style={{ display: "inline-block", padding: "1px 7px", borderRadius: 10, fontSize: 11, fontWeight: 700, background: stan.tlo, color: stan.kolor, marginRight: 6 }}>{wplJestFv(poz) ? "FV" : "Prognoza"}</span>
+        {wplMaFv(poz) ? poz.nr_fv : wplJestFv(poz) ? <span style={{ color: C.szary, fontSize: 12 }} title="Faktura jest, ale jej numer nie został wpisany — Księgowość może go uzupełnić">nr nieuzupełniony</span> : ""}
       </td>
       <td data-l="Data wystawienia" style={td}>{fmtPL(poz.data_wystawienia) || "—"}</td>
       <td data-l="Data płatności" style={{ ...td, fontWeight: czerw ? 700 : 500, color: czerw ? C.czerwony : undefined }}>{fmtPL(poz.termin_platnosci) || <span style={{ color: C.zoltyDeep, fontWeight: 700 }}>brak daty</span>}</td>
