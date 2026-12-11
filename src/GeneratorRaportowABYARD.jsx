@@ -467,6 +467,19 @@ function sredniPostep(harmonogram) {
   return Math.round(wartosci.reduce((a, b) => a + b, 0) / wartosci.length);
 }
 
+// Opis metody dla tooltipa — ta sama logika co sredniPostep().
+function opisMetodyPostepu(harmonogram) {
+  if (!Array.isArray(harmonogram)) return "";
+  const aktywne = harmonogram.filter((w) => {
+    const ef = efektywnyWiersz(w);
+    return ef.start || ef.koniec || ef.rzecz || (ef.proc !== "" && ef.proc != null) || kwotaZadania(w) > 0;
+  });
+  if (aktywne.length === 0) return "Brak wypełnionych zadań";
+  if (aktywne.every((w) => kwotaZadania(w) > 0) && sumaWartosciUmowy(aktywne) > 0)
+    return `Średnia ważona wartością umowy (${aktywne.length} zadań). Tak samo liczy archiwum.`;
+  return `Średnia z ${aktywne.length} wypełnionych zadań (puste pozycje pominięte, zadanie bez % = 0%). Tak samo liczy archiwum.`;
+}
+
 /* ---------------------------------------------------------------------------
    PODPOZYCJE HARMONOGRAMU (opcjonalne, jak zadania sumaryczne w MS Project)
    Wiersz główny może mieć tablicę `pod` z podpozycjami.
@@ -1459,7 +1472,7 @@ function arkuszHarmonogram(form, maKwoty) {
     _txt(dataMin ? fmtPL(dataMin) : "—", STYLE.STOPKA_TEKST),
     { s: STYLE.STOPKA_TEKST },
     _txt(dataMax ? fmtPL(dataMax) : "—", STYLE.STOPKA_TEKST),
-    { s: STYLE.STOPKA_TEKST },
+    (() => { const sp = sredniPostep(h); return sp == null ? { s: STYLE.STOPKA_TEKST } : _txt(`${sp}%`, STYLE.STOPKA_TEKST); })(),
     _txt(opoz ? (opoz.dni > 0 ? `${opoz.dni} dni` : "brak") : "—", STYLE.STOPKA_TEKST),
   ];
   if (maKwoty) stopka.push(_num(Math.round(sumaWartosciUmowy(h)), STYLE.STOPKA_ZL));
@@ -2915,6 +2928,19 @@ export default function GeneratorRaportowABYARD() {
               <div><strong>Opóźnienie</strong> liczy się samo (zakończenie rzeczywiste minus planowane). Pod pozycją możesz dodać <strong>podpozycje</strong> — wtedy jej daty, % i opóźnienie wyliczą się z nich automatycznie (jak w MS&nbsp;Project).</div>
             </div>
           </div>
+          {(() => {
+            const sp = sredniPostep(form.harmonogram);
+            return (
+              <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", margin: "0 0 12px", padding: "10px 14px", background: "#F3F0E8", borderLeft: `4px solid ${C.zolty}` }} title={opisMetodyPostepu(form.harmonogram)}>
+                <div style={{ fontSize: 13, color: C.czarny }}>
+                  Zaawansowanie budowy na dzień {fmtPL(form.dataOpracowania) || "raportu"}:{" "}
+                  <strong style={{ fontFamily: C.mono, fontSize: 15 }}>{sp == null ? "—" : `${sp}%`}</strong>
+                </div>
+                <PasekPostepu proc={sp} szer={180} />
+                <div style={{ fontSize: 11, color: C.szary }}>{opisMetodyPostepu(form.harmonogram)}</div>
+              </div>
+            );
+          })()}
           <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 680 }}>
               <thead>
@@ -3017,6 +3043,7 @@ export default function GeneratorRaportowABYARD() {
                 const opoz = opoznienieInwestycji(h, form.dataOpracowania);
                 const sumaKwot = sumaWartosciUmowy(h);
                 const stopTd = { padding: "6px 8px", borderTop: `2px solid ${C.czarny}`, background: "#F3F0E8", fontSize: 12, fontWeight: 700 };
+                const postepCaly = sredniPostep(h);
                 return (
                   <tfoot>
                     <tr>
@@ -3024,7 +3051,7 @@ export default function GeneratorRaportowABYARD() {
                       <td style={{ ...stopTd, textAlign: "left" }}>PODSUMOWANIE ({h.length} zadań)</td>
                       <td style={{ ...stopTd, textAlign: "center", fontWeight: 400, color: C.szary }} title="Najwcześniejszy start">{dataMin ? fmtPL(dataMin) : "—"}</td>
                       <td style={{ ...stopTd, textAlign: "center", fontWeight: 400, color: C.szary }} colSpan={2} title="Najpóźniejszy koniec (prognoza/rzecz.)">{dataMax ? fmtPL(dataMax) : "—"}</td>
-                      <td style={stopTd}></td>
+                      <td style={{ ...stopTd, textAlign: "center" }} title={`Zaawansowanie budowy na dzień raportu. ${opisMetodyPostepu(h)}`}>{postepCaly == null ? "—" : `${postepCaly}%`}</td>
                       <td style={{ ...stopTd, textAlign: "center", color: opoz && opoz.dni > 0 ? "#B22222" : "#1B7A3D" }} title="Opóźnienie całej inwestycji (jak w archiwum)">
                         {opoz ? (opoz.dni > 0 ? `${opoz.dni} dni` : "brak") : "—"}
                       </td>
@@ -6172,7 +6199,7 @@ async function pdfHarmonogram(content, form) {
     sf(`PODSUMOWANIE INWESTYCJI${maKwoty ? ` · ${Math.round(sumaKwot).toLocaleString("pl-PL")} zł` : ""}`, { font: "Roboto", fs: 8.5, al: "left" }),
     sf(fmtPL(dataMin) || "—", { bold: false, fs: 7 }),
     { ...sf(fmtPL(dataMax) || "—", { bold: false, fs: 7 }), colSpan: 2 }, {},
-    sf(""), sf(opoz ? (opoz.dni > 0 ? `${opoz.dni} dni` : "brak") : "—", { color: opoz && opoz.dni > 0 ? czerwony : zielony }),
+    sf((() => { const sp = sredniPostep(form.harmonogram); return sp == null ? "" : `${sp}%`; })()), sf(opoz ? (opoz.dni > 0 ? `${opoz.dni} dni` : "brak") : "—", { color: opoz && opoz.dni > 0 ? czerwony : zielony }),
   ]);
   // Overline sekcji + pojedyncza tabela z headerRows:1 — nagłówek kolumn
   // powtarza się na kolejnych stronach, bez duplikatu-paska w środku tabeli.
@@ -6703,7 +6730,7 @@ function PodgladPDF({ form, onBack, nazwaPliku, raportId, publiczny, jestAdmin }
                         <td style={{ ...st, textAlign: "left", fontFamily: "'Roboto', sans-serif" }}>PODSUMOWANIE INWESTYCJI{maKwoty ? ` · ${Math.round(sumaKwot).toLocaleString("pl-PL")} zł` : ""}</td>
                         <td style={{ ...st, fontWeight: 400 }}>{fmtPL(dataMin) || "—"}</td>
                         <td style={{ ...st, fontWeight: 400 }} colSpan={2}>{fmtPL(dataMax) || "—"}</td>
-                        <td style={st}></td>
+                        <td style={st}>{(() => { const sp = sredniPostep(form.harmonogram); return sp == null ? "" : `${sp}%`; })()}</td>
                         <td style={{ ...st, textAlign: "right", color: opoz && opoz.dni > 0 ? CR.danger : CR.ok }}>{opoz ? (opoz.dni > 0 ? `${opoz.dni} dni` : "brak") : "—"}</td>
                       </tr>
                     </tfoot>
