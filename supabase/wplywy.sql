@@ -432,3 +432,39 @@ language sql security definer set search_path = public stable as $$
 $$;
 revoke all on function public.wplywy_ostatnie_wplaty(int) from public, anon;
 grant execute on function public.wplywy_ostatnie_wplaty(int) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Nowa inwestycja w generatorze => od razu kontrakt w module Wpływy.
+-- Strona zgadywana z nazwy: _Plus/_Finish/_Start => MABUDO, „fit-out” => URBA,
+-- inaczej ABYARD (Księgowość/Admin poprawia w „Edytuj kontrakt”).
+-- Jeśli istnieje kontrakt pod tą samą nazwą roboczą bez powiązania – zostaje
+-- podpięty, zamiast tworzyć duplikat. PM wynika z przypisań inwestycji.
+-- ---------------------------------------------------------------------------
+create or replace function public.wplywy_strona_z_nazwy(n text)
+returns text language sql immutable as $$
+  select case
+    when n ~* 'fit-?out' then 'URBA'
+    when n ~* '_(plus|finish|start)\s*$' then 'MABUDO'
+    else 'ABYARD' end;
+$$;
+
+create or replace function public.projekty_kontrakt_do_wplywow()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.wplywy_kontrakty where projekt_id = new.id) then
+    return null;
+  end if;
+  update public.wplywy_kontrakty set projekt_id = new.id
+   where id = (select id from public.wplywy_kontrakty
+                where projekt_id is null and lower(trim(nazwa)) = lower(trim(new.nazwa))
+                order by utworzono limit 1);
+  if not found then
+    insert into public.wplywy_kontrakty (projekt_id, nazwa, strona, uwagi)
+    values (new.id, new.nazwa, public.wplywy_strona_z_nazwy(new.nazwa),
+            'Utworzony automatycznie przy dodaniu inwestycji – uzupełnij wartość netto, VAT i transze.');
+  end if;
+  return null;
+end $$;
+drop trigger if exists projekty_kontrakt_do_wplywow on public.projekty;
+create trigger projekty_kontrakt_do_wplywow after insert on public.projekty
+  for each row execute function public.projekty_kontrakt_do_wplywow();
