@@ -292,9 +292,10 @@ create policy wp_update on public.wplywy_pozycje for update to authenticated
          or (public.jest_pm_kontraktu(kontrakt_id) and status_zaplaty <> 'TAK'));
 
 drop policy if exists wp_delete on public.wplywy_pozycje;
+-- Usuwa tylko Księgowość / Admin: transze muszą sumować się do wartości kontraktu,
+-- PM przesuwa daty i kwoty prognoz, ale ich nie kasuje.
 create policy wp_delete on public.wplywy_pozycje for delete to authenticated
-  using (public.moze_ksiegowac()
-         or (public.jest_pm_kontraktu(kontrakt_id) and coalesce(nr_fv, '') = '' and status_zaplaty = 'NIE'));
+  using (public.moze_ksiegowac());
 
 drop policy if exists wh_select on public.wplywy_historia;
 create policy wh_select on public.wplywy_historia for select to authenticated

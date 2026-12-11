@@ -7041,7 +7041,7 @@ function wplKontraktAktywny(k, projMap) {
 //   „brak prognozy” — brak najbliższego planowanego wpływu (żadnej niezapłaconej transzy
 //                     z datą od dziś, a z wartości kontraktu coś zostało) albo transza bez daty.
 function wplAlertyKontraktu(k, dzis, projMap) {
-  const w = { poTerminie: {}, liczbaPoTerminie: 0, brakPrognozy: null, liczba: 0 };
+  const w = { poTerminie: {}, liczbaPoTerminie: 0, brakPrognozy: null, niepelne: null, liczba: 0 };
   if (!wplKontraktAktywny(k, projMap)) return w;
   let maPrzyszla = false, bezDaty = 0, zaplacono = 0, otwarte = 0;
   for (const p of k.pozycje || []) {
@@ -7055,8 +7055,10 @@ function wplAlertyKontraktu(k, dzis, projMap) {
   const ps = wplPodsumowanieKontraktu(k);
   const niepokryte = ps.wartBrutto > 0 ? ps.wartBrutto - zaplacono - otwarte : 0;
   if (bezDaty > 0) w.brakPrognozy = `${bezDaty} ${bezDaty === 1 ? "transza nie ma" : "transze nie mają"} daty płatności — PM: wpisz prognozowaną datę`;
-  else if (!maPrzyszla && niepokryte > 1) w.brakPrognozy = `Brak prognozy najbliższego wpływu — PM: dodaj transzę (do zaplanowania zostało ok. ${wplZl(niepokryte)} zł brutto)`;
-  w.liczba = w.liczbaPoTerminie + (w.brakPrognozy ? 1 : 0);
+  else if (!maPrzyszla && niepokryte > 1) w.brakPrognozy = `Brak prognozy najbliższego wpływu — PM: dodaj transzę`;
+  // Transze (zapłacone + faktury + prognozy) muszą pokrywać całą wartość kontraktu.
+  if (niepokryte > 1) w.niepelne = `Transze pokrywają ${Math.floor((1 - niepokryte / ps.wartBrutto) * 100)}% wartości kontraktu — brakuje ${wplZl(niepokryte)} zł brutto. PM: rozpisz brakującą kwotę na transze (prognozy z datą).`;
+  w.liczba = w.liczbaPoTerminie + (w.brakPrognozy ? 1 : 0) + (w.niepelne ? 1 : 0);
   return w;
 }
 
@@ -7368,7 +7370,7 @@ function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, nar
       <td className="wpl-akcje" style={td}>
         {mozeEdytowac && <button style={{ ...miniBtn, fontWeight: 700, borderColor: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor, color: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor }}
           onClick={() => setEdycja(true)} title={ks ? "Edytuj pozycję" : "Zmień prognozę"}>{ks ? "Edytuj" : "✎ Zmień prognozę"}</button>}{" "}
-        {mozeEdytowac && <button style={{ ...miniBtn, color: C.czerwony }} onClick={() => onUsun(poz)} title="Usuń pozycję">✕</button>}{" "}
+        {ks && <button style={{ ...miniBtn, color: C.czerwony }} onClick={() => onUsun(poz)} title="Usuń pozycję (tylko Księgowość / Admin — transze muszą sumować się do wartości kontraktu)">✕</button>}{" "}
         {onHistoria && <button style={miniBtn} onClick={() => onHistoria(poz)} title="Historia zmian">⟲</button>}
         {!mozeEdytowac && mojKontrakt && <span style={{ fontSize: 11.5, color: C.szary }} title="Po wystawieniu FV transzę prowadzi Księgowość">🔒 {wplZaplacona(poz) ? "zapłacona" : "jest FV"}</span>}
       </td>
@@ -7672,6 +7674,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                       {al.liczbaPoTerminie > 0 && <Chip wariant="warn" title="Niezapłacone transze z minioną datą płatności">{al.liczbaPoTerminie} po terminie</Chip>}
                       {al.brakPrognozy && <Chip wariant="hold" title={al.brakPrognozy}>brak prognozy</Chip>}
+                      {al.niepelne && <Chip wariant="hold" title={al.niepelne}>transze &lt; 100%</Chip>}
                       {ps.doRozliczenia && <Chip wariant="ok" title="Zapłacono całą wartość brutto — Księgowość może oznaczyć jako rozliczony">do rozliczenia</Chip>}
                       {k.rozliczony && <Chip>rozliczony</Chip>}
                       {moj && !ksiegowo && <Chip wariant="hold">mój</Chip>}
@@ -7681,6 +7684,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                   {otw && (
                     <div style={{ padding: "0 18px 16px" }}>
                       {al.brakPrognozy && <div style={{ fontSize: 12.5, color: C.zoltyDeep, background: C.zoltyJasny, border: `1px solid ${C.zolty}`, borderRadius: 6, padding: "7px 10px", margin: "0 0 8px" }}>⚠ {al.brakPrognozy}</div>}
+                      {al.niepelne && <div style={{ fontSize: 12.5, color: C.zoltyDeep, background: C.zoltyJasny, border: `1px solid ${C.zolty}`, borderRadius: 6, padding: "7px 10px", margin: "0 0 8px" }}>⚠ {al.niepelne}</div>}
                       {k.uwagi && <div style={{ fontSize: 12.5, color: C.szary, margin: "0 0 8px" }}>Uwagi: {k.uwagi}</div>}
                       <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
                         <table className="wpl-karty" style={{ borderCollapse: "collapse", width: "100%" }}>
