@@ -7232,8 +7232,51 @@ function eksportWplywy(kontrakty, osobyMap, pmowieKontraktu) {
     ["Zapłacono TAK / NIE", "zielone — pieniądze wpłynęły; czerwone — jeszcze nie (zaznacza Księgowość)"],
     ["Kolumny tygodni", "brutto transzy w tygodniu jej daty płatności; tygodnie ISO (poniedziałek–niedziela); bieżący tydzień wyróżniony"],
     ["Czerwona data płatności", "transza niezapłacona po terminie"],
+    ["Arkusz KALENDARZ WPŁYWÓW", "niezapłacone transze pogrupowane: po terminie → tygodnie → bez daty; kto ma ruch i co zrobić"],
   ].forEach(([a, b]) => leg.push([txt(a, lTxt({ font: { b: true } })), txt(b, lTxt())]));
   leg.push([]); leg.push([txt(`Wygenerowano z generatora raportów Abyard: ${fmtPL(dzis)}`, { font: seg({ color: "FF6E6A62" }), al: { h: "left", v: "center" } })]);
+
+  // Arkusz „KALENDARZ WPŁYWÓW” — jak zakładka „Kalendarz wpływów” w aplikacji.
+  const kal = [];
+  const kalWys = { 1: 30, 2: 18, 3: 8, 4: 24 };
+  const kRam = { l: CIEN, r: CIEN, t: CIEN, b: CIEN };
+  const kNagl = { fill: CZ, font: con({ sz: 9, b: true, color: ZOL }), al: { h: "center", v: "center", wrap: true }, border: kRam };
+  const kTxt = (x = {}) => ({ font: seg(x.font || {}), al: { h: x.h || "left", v: "center", ...(x.wrap ? { wrap: true } : {}) }, ...(x.fill ? { fill: x.fill } : {}), ...(x.fmt ? { fmt: x.fmt } : {}), border: kRam });
+  const NKOL = 8;
+  kal.push([txt("Kalendarz wpływów", { font: seg({ sz: 18, b: true, color: CZ }), al: { h: "left", v: "center" } })]);
+  kal.push([txt(`Stan na ${fmtPL(dzis)} · kwoty brutto · tylko niezapłacone transze`, { font: seg({ color: "FF6E6A62" }), al: { h: "left", v: "center" } })]);
+  kal.push([]);
+  kal.push(["Data płatności", "Kontrakt", "Klient", "FV / prognoza", "Brutto [zł]", "PM", "Kto działa", "Co zrobić"].map((h) => txt(h, kNagl)));
+  const ponK = wplPoniedzialek(dzis);
+  let sumaKal = 0;
+  for (const g of wplKalendarz(kontrakty, dzis)) {
+    const tlo = g.typ === "po" ? "FFF8D7D3" : g.typ === "brak" ? "FFFFF2CC" : g.klucz === ponK ? "FFFCE7B0" : "FFEDEBE6";
+    const kol = g.typ === "po" ? "FFC0392B" : g.typ === "brak" ? "FF9C6500" : CZ;
+    const gs = (x = {}) => kTxt({ fill: tlo, font: { b: true, sz: 10, color: kol }, ...x });
+    kalWys[kal.length + 1] = 21.95;
+    kal.push([txt(g.tytul, gs()), ...Array(3).fill(0).map(() => ({ s: gs() })),
+      num(g.suma, gs({ h: "right", fmt: ZL })), txt(`${g.poz.length} poz.`, gs({ font: { b: false, sz: 9, color: "FF6E6A62" } })), { s: gs() }, { s: gs() }]);
+    for (const { k, p, data, kwota } of g.poz) {
+      const [kto, co] = wplKtoDziala(p, dzis);
+      const po = data && data < dzis;
+      const pm = pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ");
+      const fv = wplMaFv(p) ? `FV ${p.nr_fv}` : "Prognoza";
+      kal.push([
+        txt(data ? `${WPL_DNI_TYG[new Date(data + "T00:00:00Z").getUTCDay()]} ${fmtPL(data)}` : "—", kTxt({ h: "center", font: po ? { b: true, color: "FFC0392B" } : {} })),
+        txt(k.nazwa, kTxt({ font: { b: true } })),
+        txt(k.klient || "", kTxt()),
+        txt(p.opis ? `${fv} · ${p.opis}` : fv, kTxt({ font: wplMaFv(p) ? {} : { i: true, color: "FF1F4E79" } })),
+        num(kwota, kTxt({ h: "right", fmt: ZL, font: { b: true } })),
+        txt(pm, kTxt()),
+        txt(WPL_KTO[kto].nazwa, kTxt({ h: "center", font: { b: true, color: kto === "ks" ? "FFA86A12" : "FF2B5C8A" } })),
+        txt(co, kTxt({ wrap: true })),
+      ]);
+      sumaKal += kwota;
+    }
+  }
+  const sRaz = (x = {}) => kTxt({ fill: "FFD9D6CE", font: { b: true, sz: 10 }, ...x });
+  kalWys[kal.length + 1] = 21.95;
+  kal.push([txt("Razem do wpływu", sRaz()), ...Array(3).fill(0).map(() => ({ s: sRaz() })), num(sumaKal, sRaz({ h: "right", fmt: ZL })), ...Array(NKOL - 5).fill(0).map(() => ({ s: sRaz() }))]);
 
   const ost = w.length, kolOst = adres(10 + nTyg, 1).replace(/\d+$/, "");
   const biezacy = "AND(TODAY()>=K$1,TODAY()<K$1+7)";
@@ -7247,6 +7290,8 @@ function eksportWplywy(kontrakty, osobyMap, pmowieKontraktu) {
         { zakres: `K1:${kolOst}1`, formula: biezacy, styl: { font: { b: true, i: false, color: ZOL } } },
         { zakres: `K4:${kolOst}${ost}`, formula: biezacy, styl: { fill: "FFF7F3EA", border: { l: ["thin", ZOL], r: ["thin", ZOL] } } },
       ] },
+    { nazwa: "KALENDARZ WPŁYWÓW", bezSiatki: true, wysokosci: kalWys, zamrozenie: { wiersze: 4, kolumny: 0 },
+      kolumny: [15, 30, 22, 34, 14, 22, 12, 46].map((szer) => ({ szer })), wiersze: kal },
     { nazwa: "DANE LEGENDA", bezSiatki: true, kolumny: [{ szer: 28 }, { szer: 80 }], wiersze: leg },
   ], `CASH FLOW WPLYWY Z FV ${dzis}`);
 }
@@ -7418,6 +7463,15 @@ function wplKalendarz(kontrakty, dzis) {
   return grupy.sort((a, b) => rz(a) - rz(b) || (a.klucz < b.klucz ? -1 : a.klucz > b.klucz ? 1 : 0));
 }
 
+// Kto ma teraz ruch przy niezapłaconej transzy i co ma zrobić — wspólne dla widoku i eksportu.
+function wplKtoDziala(p, dzis) {
+  const data = p.termin_platnosci || null;
+  const dni = data ? wplDni(dzis, data) : null;
+  return wplMaFv(p)
+    ? (dni == null ? ["ks", "wpisz datę płatności z FV"] : dni < 0 ? ["ks", `${-dni} dni po terminie — sprawdź wpłatę / monit`] : ["ks", "zaznacz „Zapłacono” po wpłacie"])
+    : (dni == null ? ["pm", "wpisz prognozowaną datę"] : dni < 0 ? ["pm", `${-dni} dni po prognozie — zmień datę albo zgłoś FV do wystawienia`] : ["pm", "aktualizuj prognozę; FV wystawi Księgowość"]);
+}
+
 function KalendarzWplywow({ kontrakty, dzis, osobyMap, pmowieKontraktu, onOtworz }) {
   const grupy = React.useMemo(() => wplKalendarz(kontrakty, dzis), [kontrakty, dzis]);
   const pon = wplPoniedzialek(dzis);
@@ -7437,9 +7491,7 @@ function KalendarzWplywow({ kontrakty, dzis, osobyMap, pmowieKontraktu, onOtworz
             {g.poz.map(({ k, p, data, kwota }) => {
               const fv = wplMaFv(p);
               const dni = data ? wplDni(dzis, data) : null;
-              const [kto, co] = fv
-                ? (dni == null ? ["ks", "wpisz datę płatności z FV"] : dni < 0 ? ["ks", `${-dni} dni po terminie — sprawdź wpłatę / monit`] : ["ks", "zaznacz „Zapłacono” po wpłacie"])
-                : (dni == null ? ["pm", "wpisz prognozowaną datę"] : dni < 0 ? ["pm", `${-dni} dni po prognozie — zmień datę albo zgłoś FV do wystawienia`] : ["pm", "aktualizuj prognozę; FV wystawi Księgowość"]);
+              const [kto, co] = wplKtoDziala(p, dzis);
               const K = WPL_KTO[kto];
               return (
                 <tr key={p.id} style={{ background: dni != null && dni < 0 ? "#FBECEA" : undefined }}>
