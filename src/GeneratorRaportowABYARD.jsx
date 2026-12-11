@@ -7162,7 +7162,7 @@ function eksportWplywy(kontrakty, osobyMap, pmowieKontraktu) {
       border: { l: CIEN, r: CIEN, ...gora, b: ["medium", "FF7F7F7F"], ...(x.border || {}) } });
     wys[w.length + 1] = 21.95;
     w.push([
-      txt(k.nazwa, nagl("left", { font: seg({ sz: 11, b: true, ...szary }), border: { l: ["thick", ZOL] } })),
+      txt(k.klient ? `${k.nazwa} – ${k.klient}` : k.nazwa, nagl("left", { font: seg({ sz: 11, b: true, ...szary }), border: { l: ["thick", ZOL] } })),
       { s: nagl("center", { border: { l: undefined } }) }, { s: nagl("left") }, { s: nagl("center") }, { s: nagl("center") },
       wplNum(k.wartosc_netto) != null ? num(wplNum(k.wartosc_netto), nagl("right", { fmt: ZL })) : { s: nagl("right", { fmt: ZL }) },
       { s: nagl("left", { fmt: ZL }) },
@@ -7277,6 +7277,7 @@ function FormularzKontraktuWplywow({ kontrakt, projekty, osoby, zajeteProjekty, 
           ? "Nazwa kontraktu jest pobierana z generatora i zmienia się razem z nazwą inwestycji."
           : "Wpłata wyprzedza założenie inwestycji? Zapisz kontrakt pod nazwą roboczą — po wybraniu inwestycji nazwa zmieni się automatycznie na nazwę z generatora."}
       </div>
+      <div style={{ marginTop: 12 }}>{pole("Klient / kontrahent", <input style={inp} value={k.klient || ""} onChange={(e) => u("klient", e.target.value)} placeholder="np. Jan i Anna Kowalscy, tel. 600 000 000, NIP / adres do FV" />)}</div>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 12 }}>
         {pole("Wystawia FV", <select style={inp} value={k.strona} onChange={(e) => u("strona", e.target.value)}>{WPL_STRONY.map((s) => <option key={s}>{s}</option>)}</select>, "1 1 130px")}
         {pole("Status kontraktu", <select style={inp} value={k.status} onChange={(e) => u("status", e.target.value)}>{Object.entries(WPL_STATUS).map(([v, s]) => <option key={v} value={v}>{s.nazwa}</option>)}</select>, "2 1 240px")}
@@ -7443,7 +7444,7 @@ function KalendarzWplywow({ kontrakty, dzis, osobyMap, pmowieKontraktu, onOtworz
               return (
                 <tr key={p.id} style={{ background: dni != null && dni < 0 ? "#FBECEA" : undefined }}>
                   <td data-l="Data płatności" style={{ ...td, whiteSpace: "nowrap", fontFamily: C.mono }}>{data ? `${WPL_DNI_TYG[new Date(data + "T00:00:00Z").getUTCDay()]} ${fmtPL(data)}` : "—"}</td>
-                  <td className="wpl-szer" data-l="Kontrakt" style={td}><a href="#" onClick={(e) => { e.preventDefault(); onOtworz(k); }} style={{ color: C.czarny, fontWeight: 700 }}>{k.nazwa}</a></td>
+                  <td className="wpl-szer" data-l="Kontrakt" style={td}><a href="#" onClick={(e) => { e.preventDefault(); onOtworz(k); }} style={{ color: C.czarny, fontWeight: 700 }}>{k.nazwa}</a>{k.klient && <div style={{ fontSize: 11.5, color: C.szary }}>{k.klient}</div>}</td>
                   <td data-l="Co" style={td}><span style={{ fontWeight: 700, color: fv ? WPL_STAN.fv.kolor : WPL_STAN.prognoza.kolor }}>{fv ? `FV ${p.nr_fv}` : "Prognoza"}</span>{p.opis ? <span style={{ color: C.szary }}> · {p.opis}</span> : null}</td>
                   <td data-l="Brutto" style={{ ...td, textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" }}>{wplZl(kwota, 2)} zł</td>
                   <td data-l="PM" style={{ ...td, fontSize: 12, color: C.szary }}>{pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ") || "—"}</td>
@@ -7513,7 +7514,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
       if (filtr.pm && !pmowieKontraktu(k).includes(filtr.pm)) return false;
       if (filtr.moje && !jestPmKontraktu(k)) return false;
       if (filtr.alerty && !wplAlertyKontraktu(k, dzis, projMap).liczba) return false;
-      if (q && ![k.nazwa, k.uwagi, ...(k.pozycje || []).map((p) => `${p.nr_fv || ""} ${p.opis || ""}`)].join(" ").toLowerCase().includes(q)) return false;
+      if (q && ![k.nazwa, k.klient, k.uwagi, ...(k.pozycje || []).map((p) => `${p.nr_fv || ""} ${p.opis || ""}`)].join(" ").toLowerCase().includes(q)) return false;
       return true;
     });
   }, [kontrakty, filtr, pmowieKontraktu, jestPmKontraktu, projMap, dzis]);
@@ -7657,7 +7658,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                         {listaWplat.map((x) => (
                           <tr key={x.pozycja_id} style={{ borderTop: `1px solid ${C.linia}` }}>
                             <td style={{ padding: "6px 8px", whiteSpace: "nowrap", fontFamily: C.mono, fontSize: 12 }}>{wplDataCzas(x.kiedy)}</td>
-                            <td style={{ padding: "6px 8px" }}><button style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontWeight: 700, textAlign: "left", color: C.czarny, textDecoration: "underline" }} onClick={() => otworzKontrakt(x.k)}>{x.k.nazwa}</button></td>
+                            <td style={{ padding: "6px 8px" }}><button style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontWeight: 700, textAlign: "left", color: C.czarny, textDecoration: "underline" }} onClick={() => otworzKontrakt(x.k)}>{x.k.nazwa}</button>{x.k.klient && <span style={{ color: C.szary }}> · {x.k.klient}</span>}</td>
                             <td style={{ padding: "6px 8px", color: C.szary }}>{[x.p.lp != null ? `${x.p.lp}.` : "", wplMaFv(x.p) ? x.p.nr_fv : "", x.p.opis || ""].filter(Boolean).join(" ")}</td>
                             <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: 700, color: C.zielony, whiteSpace: "nowrap" }}>{wplZl(wplBrutto(x.p, x.k), 2)}</td>
                             <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{x.kto}</td>
@@ -7717,7 +7718,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                     className="wpl-kontrakt-nagl" style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 18px", cursor: "pointer", borderLeft: `8px solid ${st.kolor}`, flexWrap: "wrap" }}>
                     <span style={{ fontFamily: C.mono, color: C.szary }}>{otw ? "▾" : "▸"}</span>
                     <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-                      <div style={{ fontWeight: 800, fontSize: 15 }}>{k.nazwa}</div>
+                      <div style={{ fontWeight: 800, fontSize: 15 }}>{k.nazwa}{k.klient && <span style={{ fontWeight: 600, color: C.szary }}> · {k.klient}</span>}</div>
                       <div style={{ fontSize: 12, color: C.szary, marginTop: 2 }}>
                         {k.strona} · {st.nazwa}{k.projekt_id ? "" : " · nazwa robocza"}
                         {pmowieKontraktu(k).length > 0 && ` · PM: ${pmowieKontraktu(k).map((i) => nazwaOsoby(osobyMap[i])).filter(Boolean).join(", ")}`}

@@ -468,3 +468,9 @@ end $$;
 drop trigger if exists projekty_kontrakt_do_wplywow on public.projekty;
 create trigger projekty_kontrakt_do_wplywow after insert on public.projekty
   for each row execute function public.projekty_kontrakt_do_wplywow();
+
+-- ---------------------------------------------------------------------------
+-- Klient / kontrahent kontraktu (tekst dowolny: nazwisko inwestora, dane do FV).
+-- Wypełnione 11.12.2026 nazwiskami z dawnych nazw w pliku Excel.
+-- ---------------------------------------------------------------------------
+alter table public.wplywy_kontrakty add column if not exists klient text;
