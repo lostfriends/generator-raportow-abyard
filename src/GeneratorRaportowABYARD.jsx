@@ -7297,7 +7297,7 @@ function FormularzKontraktuWplywow({ kontrakt, projekty, osoby, zajeteProjekty, 
 
 /* ---------- Transza: wiersz tabeli (podgląd / edycja wg roli) ----------
    Kolumny jak w Excelu. PM edytuje tylko transzę bez FV i niezapłaconą
-   (opis, data płatności, netto). Księgowość — wszystko. Brutto liczone z netto. */
+   (opis, data płatności, netto/brutto) i może ją usunąć. Księgowość — wszystko. */
 function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, narastajaco, onZapisz, onUsun, onHistoria, nowa, onAnulujNowa }) {
   const [edycja, setEdycja] = React.useState(!!nowa);
   const [d, setD] = React.useState(poz);
@@ -7373,7 +7373,7 @@ function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, nar
       <td className="wpl-akcje" style={td}>
         {mozeEdytowac && <button style={{ ...miniBtn, fontWeight: 700, borderColor: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor, color: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor }}
           onClick={() => setEdycja(true)} title={ks ? "Edytuj pozycję" : "Zmień prognozę"}>{ks ? "Edytuj" : "✎ Zmień prognozę"}</button>}{" "}
-        {ks && <button style={{ ...miniBtn, color: C.czerwony }} onClick={() => onUsun(poz)} title="Usuń pozycję (tylko Księgowość / Admin — transze muszą sumować się do wartości kontraktu)">✕</button>}{" "}
+        {mozeEdytowac && <button style={{ ...miniBtn, color: C.czerwony }} onClick={() => onUsun(poz)} title={ks ? "Usuń pozycję" : "Usuń transzę (tylko bez FV i niezapłaconą) — pamiętaj, że transze muszą sumować się do wartości kontraktu"}>✕</button>}{" "}
         {onHistoria && <button style={miniBtn} onClick={() => onHistoria(poz)} title="Historia zmian">⟲</button>}
         {!mozeEdytowac && mojKontrakt && <span style={{ fontSize: 11.5, color: C.szary }} title="Po wystawieniu FV transzę prowadzi Księgowość">🔒 {wplZaplacona(poz) ? "zapłacona" : "jest FV"}</span>}
       </td>
