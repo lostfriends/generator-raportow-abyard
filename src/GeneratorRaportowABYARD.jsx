@@ -5414,6 +5414,42 @@ function fmtDataGodz(iso) {
   return new Date(iso).toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+// Stan wpływów od klientów (moduł „Wpływy od kontrahentów”) dla analizy AI.
+// Wszystkie kwoty i dni liczy system — model ich nie przelicza.
+function wplywyDlaAI(kontrakty, projekty, dzis) {
+  const projMap = Object.fromEntries((projekty || []).map((p) => [p.id, p]));
+  const r2 = (x) => Math.round((x || 0) * 100) / 100;
+  const za4tyg = wplDodajDni(dzis, 28);
+  const suma = { po_terminie_brutto: 0, po_terminie_liczba: 0, do_wplywu_4_tyg_brutto: 0, bez_daty_brutto: 0, bez_daty_liczba: 0, niepokryte_transzami_brutto: 0 };
+  const lista = [];
+  for (const k of kontrakty) {
+    if (!wplKontraktAktywny(k, projMap)) continue;
+    const ps = wplPodsumowanieKontraktu(k);
+    const al = wplAlertyKontraktu(k, dzis, projMap);
+    const otwarte = (k.pozycje || []).filter((p) => !wplZaplacona(p)).map((p) => {
+      const b = wplBrutto(p, k) || 0, d = p.termin_platnosci || null;
+      const dniPo = d && d < dzis ? wplDni(d, dzis) : 0;
+      if (!d) { suma.bez_daty_brutto += b; suma.bez_daty_liczba++; }
+      else if (d < dzis) { suma.po_terminie_brutto += b; suma.po_terminie_liczba++; }
+      else if (d <= za4tyg) suma.do_wplywu_4_tyg_brutto += b;
+      return { rodzaj: wplMaFv(p) ? `faktura ${p.nr_fv}` : "prognoza PM (bez FV)", opis: p.opis || "", termin_platnosci: d, brutto: r2(b), dni_po_terminie: dniPo };
+    }).sort((a, b) => (a.termin_platnosci || "9999").localeCompare(b.termin_platnosci || "9999"));
+    const niepokryte = Math.max(0, ps.wartBrutto - ps.zaplacono - ps.doZaplaty);
+    if (niepokryte > 1) suma.niepokryte_transzami_brutto += niepokryte;
+    lista.push({
+      kontrakt: k.nazwa, klient: k.klient || "", inwestycja_w_generatorze: k.projekt_id ? projMap[k.projekt_id]?.nazwa || "" : "",
+      wystawia_fv: k.strona, status: WPL_STATUS[k.status]?.nazwa || k.status,
+      wartosc_brutto: r2(ps.wartBrutto), wplynelo_brutto: r2(ps.zaplacono),
+      wplynelo_proc: ps.procZaplacono == null ? null : Math.round(ps.procZaplacono * 100),
+      pozostalo_brutto: r2(ps.pozostalo), niepokryte_transzami_brutto: r2(niepokryte > 1 ? niepokryte : 0),
+      alerty: [al.liczbaPoTerminie ? `${al.liczbaPoTerminie} transz(e) po terminie` : "", al.brakPrognozy || "", al.niepelne || ""].filter(Boolean),
+      transze_niezaplacone: otwarte,
+    });
+  }
+  for (const x of Object.keys(suma)) suma[x] = typeof suma[x] === "number" && x.endsWith("brutto") ? r2(suma[x]) : suma[x];
+  return { data: dzis, opis: "Kwoty brutto w zł. Prognoza PM = transza bez numeru FV (spodziewana data i kwota wpływu). Faktura = wystawiona FV. Dni po terminie liczone od daty płatności.", podsumowanie: suma, kontrakty: lista };
+}
+
 function PanelAnalizyPortfela({ kafle, zKafliInwestycji }) {
   const [analizy, setAnalizy] = useState(null); // null = wczytywanie
   const [blad, setBlad] = useState("");
@@ -5472,7 +5508,13 @@ function PanelAnalizyPortfela({ kafle, zKafliInwestycji }) {
           poprzedni_raport: pop ? raportDlaAI(mapWierszNaForm(pop)) : null,
         };
       });
-      await generujAnalizePortfela({ data_analizy: dzis, inwestycje });
+      // Wpływy od klientów — dodatek; gdy się nie wczytają, analiza idzie bez nich.
+      let wplywy_od_klientow = null;
+      try {
+        const [kw, pw] = await Promise.all([listaWplywow(), projektyDoWplywow()]);
+        wplywy_od_klientow = wplywyDlaAI(kw, pw, dzis);
+      } catch (e) { console.error(e); }
+      await generujAnalizePortfela({ data_analizy: dzis, inwestycje, ...(wplywy_od_klientow ? { wplywy_od_klientow } : {}) });
       await wczytaj();
     } catch (e) {
       console.error(e);
@@ -5492,7 +5534,7 @@ function PanelAnalizyPortfela({ kafle, zKafliInwestycji }) {
         <div>
           <TytulSekcji>Analiza portfela (AI)</TytulSekcji>
           <div style={{ fontSize: 12.5, color: C.szary, marginTop: -6, lineHeight: 1.5, maxWidth: 620 }}>
-            Przegląd wszystkich inwestycji w toku na podstawie najnowszych raportów. Widoczna dla administratorów. Generowana raz dziennie — kolejną można utworzyć następnego dnia albo po resecie w panelu admina.
+            Przegląd wszystkich inwestycji w toku na podstawie najnowszych raportów i stanu wpływów od klientów (moduł „Wpływy od kontrahentów”). Widoczna dla administratorów. Generowana raz dziennie — kolejną można utworzyć następnego dnia albo po resecie w panelu admina.
           </div>
         </div>
         <button style={mozna ? btnPrimary : { ...btnPrimary, opacity: 0.45, cursor: "not-allowed" }} onClick={generuj} disabled={!mozna}
@@ -5533,6 +5575,29 @@ function PanelAnalizyPortfela({ kafle, zKafliInwestycji }) {
               </div>
             ))}
           </div>
+
+          {t.wplywy && (t.wplywy.podsumowanie || (t.wplywy.sprawy || []).length > 0) && (
+            <div style={{ marginBottom: 18 }}>
+              <div style={lbl}>Wpływy od klientów</div>
+              {t.wplywy.podsumowanie && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 8px" }}>{t.wplywy.podsumowanie}</p>}
+              {(t.wplywy.sprawy || []).length > 0 && (
+                <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 520 }}>
+                    <thead><tr><th style={thAdm}>Kontrakt</th><th style={thAdm}>Ocena</th><th style={thAdm}>Sprawa</th></tr></thead>
+                    <tbody>
+                      {t.wplywy.sprawy.map((w, idx) => (
+                        <tr key={idx} style={{ borderBottom: `1px solid ${C.linia}` }}>
+                          <td style={{ padding: "8px 12px", fontWeight: 600, verticalAlign: "top" }}>{w.kontrakt}</td>
+                          <td style={{ padding: "8px 12px", verticalAlign: "top" }}><Chip wariant={KOLOR_OCENY[w.ocena] || "neutral"}>{w.ocena}</Chip></td>
+                          <td style={{ padding: "8px 12px", lineHeight: 1.5 }}>{w.sprawa}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
 
           {(t.decyzje || []).length > 0 && (
             <div style={{ marginBottom: 18 }}>

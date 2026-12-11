@@ -83,18 +83,44 @@ Zasady obowiązujące zawsze:
 
 const SYSTEM_PORTFEL = `${SYSTEM_WSPOLNY}
 
-Zadanie: przegląd portfela inwestycji w toku dla kierownictwa działu realizacji. Dostajesz dla każdej inwestycji najnowszy raport, poprzedni raport (do porównania) i wskaźniki systemowe.
-- "podsumowanie": 3–6 zdań o stanie całego portfela — ile inwestycji wymaga interwencji i dlaczego.
+Zadanie: przegląd portfela inwestycji w toku dla kierownictwa działu realizacji. Dostajesz dla każdej inwestycji najnowszy raport, poprzedni raport (do porównania) i wskaźniki systemowe, a także stan wpływów od klientów.
+- "podsumowanie": 3–6 zdań o stanie całego portfela — ile inwestycji wymaga interwencji i dlaczego; jedno zdanie o wpływach od klientów, jeśli są istotne zaległości.
 - "inwestycje": każda inwestycja z danych, w kolejności: krytyczne, uwaga, stabilne. Ocena: "krytyczna" — zagrożony termin zakończenia lub problem wymagający interwencji kierownictwa; "uwaga" — sygnały ryzyka albo istotne sprawy otwarte; "stabilna" — brak istotnych ryzyk. "kluczowe" — najważniejsze fakty z raportu (1–3 zdania). "zmiany" — co realnie zmieniło się od poprzedniego raportu (nowe problemy, sprawy rozwiązane, przesunięte terminy); gdy brak poprzedniego raportu albo brak zmian, napisz to.
 - "decyzje": sprawy czekające na decyzję lub działanie konkretnej strony (Inwestor, Abyard, podwykonawca, projektant, urząd) — tylko te, które wynikają z treści raportów.
-- "jakosc_raportowania": raporty zaległe, puste, przepisane bez zmian z poprzedniego mimo nowego okresu albo wewnętrznie sprzeczne (np. podsumowanie „brak zagrożenia" przy opisanych opóźnieniach). Pusta lista, gdy brak uwag.`;
+- "jakosc_raportowania": raporty zaległe, puste, przepisane bez zmian z poprzedniego mimo nowego okresu albo wewnętrznie sprzeczne (np. podsumowanie „brak zagrożenia" przy opisanych opóźnieniach). Pusta lista, gdy brak uwag.
+
+Wpływy od klientów (pole "wplywy_od_klientow", jeśli jest w danych): stan rozliczeń z modułu „Wpływy od kontrahentów". Dla każdego aktywnego kontraktu: wartość, ile wpłynęło, niezapłacone transze (faktury z numerem FV albo prognozy PM bez FV) z terminami i liczbą dni po terminie, kwota niepokryta transzami, alerty systemowe. Kwoty brutto i dni wylicza system — nie przeliczaj ich. Kontrakt łączy się z inwestycją po polu "inwestycja_w_generatorze" (= nazwa inwestycji); część kontraktów nie ma inwestycji w raportach.
+- "wplywy.podsumowanie": 2–4 zdania o rozliczeniach z klientami — ile i jakich kwot jest po terminie, co ma wpłynąć w najbliższych 4 tygodniach, gdzie brakuje prognoz lub transz. Gdy brak danych o wpływach, napisz „Brak danych o wpływach".
+- "wplywy.sprawy": kontrakty wymagające działania, od najpilniejszych: "krytyczna" — faktura po terminie (zwłaszcza ponad 30 dni) albo duża kwota bez pokrycia transzami przy zaawansowanej budowie; "uwaga" — prognozy po terminie, brak daty, transze niepokrywające wartości kontraktu. "sprawa" — konkret: kwota, termin, dni po terminie i kto ma ruch (Księgowość: faktura i monit; PM: prognoza, data, rozpisanie transz). Pomiń kontrakty bez uwag. Pusta lista, gdy brak spraw.
+- Uwzględnij wpływy w ocenie inwestycji: zaległe płatności klienta przy danej inwestycji to sygnał ryzyka, który podnosi ocenę co najmniej do "uwaga", i wspomnij o nich w "kluczowe". Rozbieżności między raportem PM a danymi o wpływach (np. raport mówi o zapłacie, a transza nie jest oznaczona jako zapłacona) wpisz do "jakosc_raportowania".`;
 
 const SCHEMAT_PORTFEL = {
   type: "object",
   additionalProperties: false,
-  required: ["podsumowanie", "inwestycje", "decyzje", "jakosc_raportowania"],
+  required: ["podsumowanie", "inwestycje", "wplywy", "decyzje", "jakosc_raportowania"],
   properties: {
     podsumowanie: { type: "string" },
+    wplywy: {
+      type: "object",
+      additionalProperties: false,
+      required: ["podsumowanie", "sprawy"],
+      properties: {
+        podsumowanie: { type: "string" },
+        sprawy: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["kontrakt", "ocena", "sprawa"],
+            properties: {
+              kontrakt: { type: "string" },
+              ocena: { type: "string", enum: ["krytyczna", "uwaga"] },
+              sprawa: { type: "string" },
+            },
+          },
+        },
+      },
+    },
     inwestycje: {
       type: "array",
       items: {
