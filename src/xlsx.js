@@ -226,11 +226,86 @@ const STYLES_XML =
   `</styleSheet>`;
 
 /* ---------------------------------------------------------------------------
+   Style opisowe (obok stałych indeksów STYLE)
+   ----------------------------------------------------------------------------
+   Komórka może mieć s = obiekt zamiast indeksu:
+     { font: { name, sz, b, i, color }, fill: "FFRRGGBB",
+       border: { l: ["thin","FFRRGGBB"], r, t, b }, fmt: "#,##0.00",
+       al: { h: "center", v: "center", wrap: true } }
+   Rejestr nadaje każdemu unikalnemu opisowi indeks xf dopisywany za stałymi
+   stylami (stałe indeksy STYLE pozostają bez zmian). Tak samo „dxf” dla
+   formatowania warunkowego.
+--------------------------------------------------------------------------- */
+const BAZA = { fonty: 8, wypelnienia: 13, ramki: 2, xf: 39, fmt: 168 };
+
+function fontXml(f) {
+  return `<font>${f.b ? "<b/>" : ""}${f.i ? "<i/>" : ""}<sz val="${f.sz || 11}"/>` +
+    `${f.color ? `<color rgb="${f.color}"/>` : ""}<name val="${escAttr(f.name || "Calibri")}"/></font>`;
+}
+function ramkaXml(b) {
+  const bok = (tag, x) => x ? `<${tag} style="${x[0]}"><color rgb="${x[1] || "FF000000"}"/></${tag}>` : `<${tag}/>`;
+  b = b || {};
+  return `<border>${bok("left", b.l)}${bok("right", b.r)}${bok("top", b.t)}${bok("bottom", b.b)}<diagonal/></border>`;
+}
+
+function rejestrStylow() {
+  const fonty = [], wyp = [], ramki = [], fmty = [], xfy = [], dxfy = [];
+  const mapa = new Map();
+  const wpis = (lista, klucz, baza) => {
+    let i = lista.indexOf(klucz);
+    if (i < 0) { lista.push(klucz); i = lista.length - 1; }
+    return baza + i;
+  };
+  return {
+    xf(o) {
+      const k = JSON.stringify(o);
+      if (mapa.has(k)) return mapa.get(k);
+      const fontId = o.font ? wpis(fonty, fontXml(o.font), BAZA.fonty) : 0;
+      const fillId = o.fill ? wpis(wyp, `<fill><patternFill patternType="solid"><fgColor rgb="${o.fill}"/></patternFill></fill>`, BAZA.wypelnienia) : 0;
+      const borderId = o.border ? wpis(ramki, ramkaXml(o.border), BAZA.ramki) : 0;
+      const numFmtId = o.fmt ? wpis(fmty, o.fmt, BAZA.fmt) : 0;
+      const al = o.al || {};
+      const wyr = (al.h || al.v || al.wrap)
+        ? `<alignment${al.h ? ` horizontal="${al.h}"` : ""}${al.v ? ` vertical="${al.v}"` : ""}${al.wrap ? ` wrapText="1"` : ""}/>` : "";
+      xfy.push(`<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0"` +
+        `${numFmtId ? ` applyNumberFormat="1"` : ""}${fontId ? ` applyFont="1"` : ""}${fillId ? ` applyFill="1"` : ""}` +
+        `${borderId ? ` applyBorder="1"` : ""}${wyr ? ` applyAlignment="1">${wyr}</xf>` : "/>"}`);
+      const idx = BAZA.xf + xfy.length - 1;
+      mapa.set(k, idx);
+      return idx;
+    },
+    dxf(o) {
+      const f = o.font, x =
+        `<dxf>${f ? `<font>${f.b != null ? `<b val="${f.b ? 1 : 0}"/>` : ""}${f.i != null ? `<i val="${f.i ? 1 : 0}"/>` : ""}${f.color ? `<color rgb="${f.color}"/>` : ""}</font>` : ""}` +
+        `${o.fill ? `<fill><patternFill patternType="solid"><bgColor rgb="${o.fill}"/></patternFill></fill>` : ""}` +
+        `${o.border ? `<border>${["l", "r", "t", "b"].map((s, i) => { const t = ["left", "right", "top", "bottom"][i]; const b = o.border[s]; return b ? `<${t} style="${b[0]}"><color rgb="${b[1]}"/></${t}>` : ""; }).join("")}</border>` : ""}</dxf>`;
+      return wpis(dxfy, x, 0);
+    },
+    xml() {
+      const dopisz = (xml, tag, elementy) => {
+        if (!elementy.length) return xml;
+        return xml.replace(new RegExp(`<${tag} count="(\\d+)">`), (_, n) => `<${tag} count="${Number(n) + elementy.length}">`)
+          .replace(`</${tag}>`, elementy.join("") + `</${tag}>`);
+      };
+      let x = STYLES_XML;
+      x = dopisz(x, "numFmts", fmty.map((f, i) => `<numFmt numFmtId="${BAZA.fmt + i}" formatCode="${escAttr(f)}"/>`));
+      x = dopisz(x, "fonts", fonty);
+      x = dopisz(x, "fills", wyp);
+      x = dopisz(x, "borders", ramki);
+      x = dopisz(x, "cellXfs", xfy);
+      if (dxfy.length) x = x.replace(`</cellStyles>`, `</cellStyles><dxfs count="${dxfy.length}">${dxfy.join("")}</dxfs>`);
+      return x;
+    },
+  };
+}
+
+/* ---------------------------------------------------------------------------
    Generowanie XML arkusza
 --------------------------------------------------------------------------- */
-function komorkaXml(kom, ref) {
+function komorkaXml(kom, ref, rej) {
   if (kom == null) return "";
-  const s = kom.s ? ` s="${kom.s}"` : "";
+  const idx = kom.s && typeof kom.s === "object" ? rej.xf(kom.s) : kom.s;
+  const s = idx ? ` s="${idx}"` : "";
   // komórka tylko ze stylem (np. pusta z ramką)
   if (kom.v == null || kom.v === "") return `<c r="${ref}"${s}/>`;
 
@@ -248,33 +323,36 @@ function komorkaXml(kom, ref) {
   return `<c r="${ref}"${s}><v>${n}</v></c>`;
 }
 
-function arkuszXml(ark) {
+function arkuszXml(ark, rej) {
   const kolumny = ark.kolumny || [];
   const wiersze = ark.wiersze || [];
 
   const cols = kolumny.length
     ? `<cols>` + kolumny.map((c, i) =>
-        `<col min="${i + 1}" max="${i + 1}" width="${c.szer || 12}" customWidth="1"/>`
+        `<col min="${i + 1}" max="${i + 1}" width="${c.szer || 12}" customWidth="1"${c.styl ? ` style="${rej.xf(c.styl)}"` : ""}/>`
       ).join("") + `</cols>`
     : "";
+  const siatka = ark.bezSiatki ? ` showGridLines="0"` : "";
+  const wys = ark.wysokosci || {};
 
   const zam = ark.zamrozenie;
-  let sheetViews = `<sheetViews><sheetView workbookViewId="0"/></sheetViews>`;
+  let sheetViews = `<sheetViews><sheetView${siatka} workbookViewId="0"/></sheetViews>`;
   if (zam && (zam.wiersze || zam.kolumny)) {
     const xs = zam.kolumny || 0, ys = zam.wiersze || 0;
     const topLeft = `${kolLitera(xs + 1)}${ys + 1}`;
     const aktywny = xs && ys ? "bottomRight" : xs ? "topRight" : "bottomLeft";
     sheetViews =
-      `<sheetViews><sheetView workbookViewId="0">` +
+      `<sheetViews><sheetView${siatka} workbookViewId="0">` +
       `<pane${xs ? ` xSplit="${xs}"` : ""}${ys ? ` ySplit="${ys}"` : ""} topLeftCell="${topLeft}" activePane="${aktywny}" state="frozen"/>` +
       `</sheetView></sheetViews>`;
   }
 
   const dataXml = wiersze.map((w, ri) => {
     const komorki = (w || []).map((kom, ci) =>
-      komorkaXml(kom, `${kolLitera(ci + 1)}${ri + 1}`)
+      komorkaXml(kom, `${kolLitera(ci + 1)}${ri + 1}`, rej)
     ).join("");
-    return `<row r="${ri + 1}">${komorki}</row>`;
+    const h = wys[ri + 1];
+    return `<row r="${ri + 1}"${h ? ` ht="${h}" customHeight="1"` : ""}>${komorki}</row>`;
   }).join("");
 
   const merges = (ark.scalenia && ark.scalenia.length)
@@ -283,6 +361,11 @@ function arkuszXml(ark) {
       `</mergeCells>`
     : "";
 
+  // Formatowanie warunkowe: [{ zakres: "K4:AJ200", formula: "…", styl: {font, fill, border} }]
+  const warunkowe = (ark.warunkowe || []).map((r, i) =>
+    `<conditionalFormatting sqref="${escAttr(r.zakres)}"><cfRule type="expression" dxfId="${rej.dxf(r.styl)}" priority="${i + 1}">` +
+    `<formula>${esc(r.formula)}</formula></cfRule></conditionalFormatting>`).join("");
+
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
     sheetViews +
@@ -290,6 +373,7 @@ function arkuszXml(ark) {
     cols +
     `<sheetData>${dataXml}</sheetData>` +
     merges +
+    warunkowe +
     `</worksheet>`;
 }
 
@@ -369,6 +453,7 @@ function zip(pliki) {
 // Buduje kompletny plik .xlsx z listy arkuszy -> Uint8Array.
 export function zbudujXlsx(arkusze) {
   const listy = (arkusze || []).map((a, i) => ({ ...a, nazwa: nazwaArkusza(a.nazwa, i) }));
+  const rej = rejestrStylow();
 
   const contentTypes =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -399,13 +484,15 @@ export function zbudujXlsx(arkusze) {
     `<Relationship Id="rId${stylesRid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
     `</Relationships>`;
 
+  // Arkusze najpierw — dopiero one rejestrują style opisowe, które trafiają do styles.xml.
+  const arkuszeXml = listy.map((a) => arkuszXml(a, rej));
   const pliki = [
     { nazwa: "[Content_Types].xml", dane: enc.encode(contentTypes) },
     { nazwa: "_rels/.rels", dane: enc.encode(RELS_ROOT) },
     { nazwa: "xl/workbook.xml", dane: enc.encode(workbook) },
     { nazwa: "xl/_rels/workbook.xml.rels", dane: enc.encode(workbookRels) },
-    { nazwa: "xl/styles.xml", dane: enc.encode(STYLES_XML) },
-    ...listy.map((a, i) => ({ nazwa: `xl/worksheets/sheet${i + 1}.xml`, dane: enc.encode(arkuszXml(a)) })),
+    { nazwa: "xl/styles.xml", dane: enc.encode(rej.xml()) },
+    ...arkuszeXml.map((x, i) => ({ nazwa: `xl/worksheets/sheet${i + 1}.xml`, dane: enc.encode(x) })),
   ];
 
   return zip(pliki);

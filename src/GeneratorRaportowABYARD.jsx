@@ -7096,29 +7096,66 @@ function wplInicjaly(o) {
   if (!o.imie_nazwisko) return n.slice(0, 2).toUpperCase();
   return n.split(/\s+/).filter(Boolean).map((x) => x[0]).join("").slice(0, 3).toUpperCase();
 }
+// Wygląd arkusza wg wzoru zatwierdzonego przez Dział Realizacji (11.12.2026):
+// Segoe UI 9 / nagłówki Consolas na czerni, bez siatki, zamrożone A–C i wiersze 1–4,
+// bieżący tydzień i prognozy wyróżniane formatowaniem warunkowym.
+const WPLX = (() => {
+  const CZ = "FF111111", ZOL = "FFF0A500", CIEN = ["thin", "FFD9D6CE"], LINIA = ["thin", "FFC9C5BB"], OS = ["medium", CZ];
+  const seg = (o = {}) => ({ name: "Segoe UI", sz: 9, ...o });
+  const con = (o = {}) => ({ name: "Consolas", sz: 8, ...o });
+  const ZL = "#,##0.00", TYG = "#,##0;\\-#,##0;", TYG_SUMA = "#,##0;\\-#,##0;\\–", DATA = "dd\\.mm\\.yyyy";
+  return { CZ, ZOL, CIEN, LINIA, OS, seg, con, ZL, TYG, TYG_SUMA, DATA };
+})();
 function eksportWplywy(kontrakty, osobyMap, pmowieKontraktu) {
+  const { CZ, ZOL, CIEN, LINIA, OS, seg, con, ZL, TYG, TYG_SUMA, DATA } = WPLX;
   const dzis = dzisISO();
   const start = wplDodajDni(wplPoniedzialek(dzis), -14);
   const nTyg = WPL_TYGODNIE;
   const tygodnie = Array.from({ length: nTyg }, (_, i) => wplDodajDni(start, 7 * i));
   const indeks = (d) => { if (!d || d < start) return null; const i = Math.floor(wplDni(start, d) / 7); return i < nTyg ? i : null; };
   const pmOsoby = new Set();
+  const txt = (v, s) => ({ v, t: "s", s }), num = (v, s) => ({ v, t: "n", s }), dat = (v, s) => ({ v, t: "d", s });
+  // ramka kolumny tygodnia: pierwsza bez lewej (tam jest gruba oś po kolumnie J)
+  const bokTyg = (j, x) => ({ ...(j ? { l: CIEN } : {}), r: CIEN, ...x });
+  const wys = { 1: 33.95, 2: 30, 3: 30, 4: 20.1 };
   const w = [];
-  w.push([_txt("Cashflow - Wpływy z Faktur", STYLE.TYTUL), null, null, null, null, null, null, null, null, null,
-    ...tygodnie.map((t) => _dat(t, STYLE.DATA))]);
-  w.push([_txt("Nazwa Inwestycji", STYLE.NAGL_CIEMNY), { s: STYLE.NAGL_CIEMNY }, { s: STYLE.NAGL_CIEMNY }, { s: STYLE.NAGL_CIEMNY }, { s: STYLE.NAGL_CIEMNY },
-    _txt("Wartość Kontraktu [PLN netto]", STYLE.NAGL_CIEMNY), { s: STYLE.NAGL_CIEMNY }, _txt("Data zakończenia", STYLE.NAGL_CIEMNY), _txt("Sprzedawca", STYLE.NAGL_CIEMNY), { s: STYLE.NAGL_CIEMNY },
-    ...tygodnie.map((t) => _num(wplTydzienISO(t).rok, STYLE.NAGL_MIES))]);
+
+  // Wiersz 1 — tytuł i poniedziałki tygodni
+  w.push([txt("Cashflow - Wpływy z Faktur", { font: seg({ sz: 18, b: true, color: CZ }), al: { h: "left", v: "center" } }),
+    ...Array(8).fill(0).map(() => ({ s: { font: seg(), al: { v: "center" } } })),
+    txt("TYDZIEŃ OD →", { font: con({ color: ZOL }), al: { h: "right", v: "center" } }),
+    ...tygodnie.map((t) => dat(t, { font: con({ color: "FF7F7F7F" }), fmt: "dd\\.mm", al: { h: "center", v: "center" }, border: { l: CIEN, r: CIEN, t: CIEN, b: CIEN } }))]);
+  // Wiersz 2 — nagłówki kontraktu i lata
+  const n2 = (h, j) => ({ fill: CZ, font: con({ b: true, color: ZOL }), al: { h, v: "center", wrap: h !== "centerContinuous" }, border: { l: CIEN, r: j ? OS : CIEN, t: CIEN } });
+  w.push([txt("Nazwa Inwestycji", n2("centerContinuous")), ...[1, 2, 3, 4].map(() => ({ s: n2("centerContinuous") })),
+    txt("Wartość Kontraktu [PLN netto]", n2("center")), { s: n2("center") }, txt("Data zakończenia", n2("center")), txt("Sprzedawca", n2("center")), { s: n2("center", true) },
+    ...tygodnie.map((t, j) => num(wplTydzienISO(t).rok, { fill: CZ, font: con({ color: "FFA6A6A6" }), al: { h: "center", v: "center", wrap: true }, border: bokTyg(j, { t: CIEN }) }))]);
+  // Wiersz 3 — nagłówki kolumn i numery tygodni
   w.push(["L.p", "PM", "Numer FV", "Data Wystawienia", "Data płatności", "Wartość netto [PLN]", "Wartość brutto [PLN]", "Zapłacono (TAK/NIE)", "Abyard / Mabudo", "Zaawansowanie finansowe"]
-    .map((t) => _txt(t, STYLE.NAGL_CIEMNY)).concat(tygodnie.map((t) => _txt(wplEtykietaTygodnia(t), STYLE.NAGL_MIES))));
+    .map((t, i) => txt(t, { fill: CZ, font: con({ b: true, color: "FFFFFFFF" }), al: { h: "center", v: "center", wrap: true }, border: { l: CIEN, r: i === 9 ? OS : CIEN, t: CIEN } }))
+    .concat(tygodnie.map((t, j) => txt(wplEtykietaTygodnia(t), { fill: CZ, font: con({ sz: 9, b: true, color: "FFFFFFFF" }), al: { h: "center", v: "center", wrap: true }, border: bokTyg(j, { t: CIEN }) }))));
   const sumy = Array(nTyg).fill(0);
   const wierszSum = w.length; w.push(null); // uzupełniany na końcu
-  for (const k of kontrakty) {
+
+  const KOLOR_STATUSU = { wewnetrzny: "FFC5E0B4", niepodpisany_szansa: "FFFFC000", podpisany: "FFE9EDF3", podpisany_pnb: "FF00B0F0" };
+  kontrakty.forEach((k, ki) => {
     const roz = !!k.rozliczony;
-    const [stT, stZ] = roz ? [STYLE.KONTR_ROZL, STYLE.KONTR_ROZL_ZL] : (WPL_STATUS[k.status]?.xl || [STYLE.KONTR_PODPISANY, STYLE.KONTR_PODPISANY_ZL]);
-    w.push([_txt(k.nazwa, stT), { s: stT }, { s: stT }, { s: stT }, { s: stT },
-      wplNum(k.wartosc_netto) != null ? _num(wplNum(k.wartosc_netto), stZ) : { s: stT }, { s: stT },
-      k.data_zakonczenia ? _txt(fmtPL(k.data_zakonczenia), stT) : { s: stT }, _txt(k.sprzedawca || k.strona || "", stT), { s: stT }]);
+    const szary = roz ? { color: "FFA6A6A6" } : {};
+    const fill = roz ? undefined : (KOLOR_STATUSU[k.status] || KOLOR_STATUSU.podpisany);
+    const gora = ki ? { t: ["medium", "FF7F7F7F"] } : {};
+    const nagl = (h, x = {}) => ({ ...(fill ? { fill } : {}), font: seg({ b: true, ...szary }), al: { ...(h ? { h } : {}), v: "center" }, ...x,
+      border: { l: CIEN, r: CIEN, ...gora, b: ["medium", "FF7F7F7F"], ...(x.border || {}) } });
+    wys[w.length + 1] = 21.95;
+    w.push([
+      txt(k.nazwa, nagl("left", { font: seg({ sz: 11, b: true, ...szary }), border: { l: ["thick", ZOL] } })),
+      { s: nagl("center", { border: { l: undefined } }) }, { s: nagl("left") }, { s: nagl("center") }, { s: nagl("center") },
+      wplNum(k.wartosc_netto) != null ? num(wplNum(k.wartosc_netto), nagl("right", { fmt: ZL })) : { s: nagl("right", { fmt: ZL }) },
+      { s: nagl("left", { fmt: ZL }) },
+      k.data_zakonczenia ? dat(k.data_zakonczenia, nagl("center", { fmt: DATA })) : { s: nagl("center") },
+      txt(k.sprzedawca || k.strona || "", nagl("center")),
+      { s: nagl("center", { fmt: "0%", border: { r: OS } }) },
+      ...tygodnie.map((_, j) => ({ s: nagl(null, { fmt: TYG, border: { l: j ? CIEN : undefined } }) })),
+    ]);
     const pm = pmowieKontraktu(k).map((id) => osobyMap[id]).filter(Boolean);
     pm.forEach((o) => pmOsoby.add(o));
     const inicjaly = pm.map(wplInicjaly).join(", ");
@@ -7130,48 +7167,72 @@ function eksportWplywy(kontrakty, osobyMap, pmowieKontraktu) {
       const i = indeks(p.termin_platnosci);
       if (i != null && b) sumy[i] += b;
       const poTerminie = !roz && !wplZaplacona(p) && p.termin_platnosci && p.termin_platnosci < dzis;
-      const T = roz ? STYLE.SZ_TEKST : STYLE.TEKST, K = roz ? STYLE.SZ_KWOTA : STYLE.KWOTA, D = roz ? STYLE.SZ_DATA : STYLE.DATA,
-        P = roz ? STYLE.SZ_PROC : STYLE.PROC, S = roz ? STYLE.SZ_SRODEK : STYLE.TEKST_SRODEK;
+      const ram = { l: CIEN, r: CIEN, ...(idx ? { t: LINIA } : {}), b: LINIA };
+      const c = (h, x = {}) => ({ font: seg(szary), al: { h, v: "center", ...(x.wrap ? { wrap: true } : {}) }, ...(x.fmt ? { fmt: x.fmt } : {}),
+        ...(x.fill ? { fill: x.fill } : {}), ...(x.font ? { font: seg({ ...szary, ...x.font }) } : {}), border: { ...ram, ...(x.border || {}) } });
+      const zapl = wplZaplacona(p);
       w.push([
-        _num(p.lp ?? idx + 1, roz ? STYLE.SZ_SRODEK : STYLE.TEKST_SRODEK),
-        _txt(inicjaly, S),
-        _txt(wplMaFv(p) ? p.nr_fv : (p.opis ? `prognoza: ${p.opis}` : "prognoza"), T),
-        p.data_wystawienia ? _dat(p.data_wystawienia, D) : { s: D },
-        p.termin_platnosci ? _dat(p.termin_platnosci, poTerminie ? STYLE.DATA_CZERWONA : D) : { s: D },
-        wplNum(p.netto) != null ? _num(wplNum(p.netto), K) : { s: K },
-        b != null ? _num(b, K) : { s: K },
-        wplZaplacona(p) ? _txt("TAK", STYLE.ZAPL_TAK) : _txt("NIE", STYLE.ZAPL_NIE),
-        _txt(k.strona === "ABYARD" ? "ABY" : k.strona || "", S),
-        wart ? _num(narast / wart, P) : { s: P },
-        ...tygodnie.map((_, j) => (j === i && b ? _num(b, STYLE.LICZBA_ZOLTA) : { s: STYLE.LICZBA })),
+        num(p.lp ?? idx + 1, c("center")),
+        txt(inicjaly, c("center")),
+        txt(wplMaFv(p) ? p.nr_fv : (p.opis ? `prognoza: ${p.opis}` : "prognoza"), c("left", { wrap: true })),
+        p.data_wystawienia ? dat(p.data_wystawienia, c("center", { fmt: DATA })) : { s: c("center", { fmt: DATA }) },
+        p.termin_platnosci ? dat(p.termin_platnosci, c("center", { fmt: DATA, ...(poTerminie ? { font: { b: true, color: "FFC0392B" } } : {}) })) : { s: c("center", { fmt: DATA }) },
+        wplNum(p.netto) != null ? num(wplNum(p.netto), c("right", { fmt: ZL })) : { s: c("right", { fmt: ZL }) },
+        b != null ? num(b, c("right", { fmt: ZL })) : { s: c("right", { fmt: ZL }) },
+        txt(zapl ? "TAK" : "NIE", c("center", { font: { b: true }, fill: zapl ? "FFC6EFCE" : "FFFFC7CE" })),
+        txt(k.strona === "ABYARD" ? "ABY" : k.strona || "", c("center")),
+        wart ? num(narast / wart, c("center", { fmt: "0%", border: { r: OS } })) : { s: c("center", { fmt: "0%", border: { r: OS } }) },
+        ...tygodnie.map((_, j) => {
+          const st = c("right", { fmt: TYG, font: { b: true }, border: { l: j ? CIEN : undefined }, ...(j === i && b ? { fill: "FFFFF6DF" } : {}) });
+          return j === i && b ? num(b, st) : { s: st };
+        }),
       ]);
     });
-    w.push([]);
-  }
-  w[wierszSum] = [_txt("Suma brutto w tygodniu →", STYLE.STOPKA_TEKST), ...Array(9).fill(0).map(() => ({ s: STYLE.STOPKA_TEKST })),
-    ...sumy.map((v) => _num(v, STYLE.STOPKA_LICZBA))];
+    // wiersz odstępu
+    wys[w.length + 1] = 15.75;
+    const odst = (h, fmt, x = {}) => ({ s: { font: seg(x.font || {}), al: { ...(h ? { h } : {}), v: "center" }, ...(fmt ? { fmt } : {}), border: { t: LINIA, ...(x.border || {}) } } });
+    w.push([odst("center"), odst("center"), odst(null), odst("center"), odst("center"), odst(null, ZL), odst(null, ZL), odst("center"), odst("center"),
+      odst("center", "0%", { border: { r: OS } }),
+      ...tygodnie.map((_, j) => odst(null, TYG, { font: { b: true }, border: { r: CIEN, ...(j ? { l: CIEN } : {}) } }))]);
+  });
+  const sumSt = (x = {}) => ({ fill: "FFF4F2EE", font: seg({ sz: 10, b: true, color: CZ }), al: { h: "left", v: "center" }, ...x,
+    border: { l: CIEN, r: CIEN, t: ["medium", ZOL], b: ["medium", CZ], ...(x.border || {}) } });
+  w[wierszSum] = [txt("SUMA BRUTTO W TYGODNIU →", sumSt({ font: con({ b: true, color: CZ }) })),
+    ...Array(9).fill(0).map((_, i) => ({ s: sumSt(i === 8 ? { border: { r: undefined } } : {}) })),
+    ...sumy.map((v, j) => num(v, sumSt({ fmt: TYG_SUMA, al: { h: "right", v: "center" }, border: j ? {} : { l: OS } })))];
 
-  // Arkusz „DANE LEGENDA” — jak w dawnym pliku.
-  const leg = [[_txt("Listy", STYLE.NAGL_CIEMNY), _txt("", STYLE.NAGL_CIEMNY)]];
-  ["TAK", "NIE", "MABUDO", "ABY", "URBA"].forEach((x) => leg.push([_txt(x, STYLE.TEKST), { s: STYLE.TEKST }]));
-  leg.push([]); leg.push([_txt("Kolor nagłówka kontraktu", STYLE.NAGL_CIEMNY), _txt("Znaczenie", STYLE.NAGL_CIEMNY)]);
-  Object.values(WPL_STATUS).forEach((s) => leg.push([_txt("", s.xl[0]), _txt(s.nazwa, STYLE.TEKST)]));
-  leg.push([_txt("szary tekst", STYLE.KONTR_ROZL), _txt("Kontrakt rozliczony w 100%", STYLE.TEKST)]);
-  leg.push([]); leg.push([_txt("Skrót", STYLE.NAGL_CIEMNY), _txt("PM", STYLE.NAGL_CIEMNY)]);
-  [...pmOsoby].sort((a, b) => nazwaOsoby(a).localeCompare(nazwaOsoby(b), "pl")).forEach((o) => leg.push([_txt(wplInicjaly(o), STYLE.TEKST), _txt(nazwaOsoby(o), STYLE.TEKST)]));
-  leg.push([]); leg.push([_txt("Zasady", STYLE.NAGL_CIEMNY), _txt("", STYLE.NAGL_CIEMNY)]);
-  [["Pusty numer FV", "prognoza wpływu wpisana przez PM (data i kwota spodziewanej zapłaty)"],
+  // Arkusz „DANE LEGENDA”
+  const lNagl = { fill: CZ, font: con({ sz: 9, b: true, color: ZOL }), al: { h: "center", v: "center", wrap: true }, border: { l: CIEN, r: CIEN, t: CIEN, b: CIEN } };
+  const lTxt = (x = {}) => ({ font: seg(x.font || {}), al: { h: "left", v: "center", wrap: true }, ...(x.fill ? { fill: x.fill } : {}), border: { l: CIEN, r: CIEN, t: CIEN, b: CIEN } });
+  const leg = [[txt("Listy", lNagl), { s: lNagl }]];
+  ["TAK", "NIE", "MABUDO", "ABY", "URBA"].forEach((x) => leg.push([txt(x, lTxt()), { s: lTxt() }]));
+  leg.push([]); leg.push([txt("Kolor nagłówka kontraktu", lNagl), txt("Znaczenie", lNagl)]);
+  Object.entries(WPL_STATUS).forEach(([kl, s]) => leg.push([{ s: lTxt({ fill: KOLOR_STATUSU[kl], font: { b: true } }) }, txt(s.nazwa, lTxt())]));
+  leg.push([txt("szary tekst", lTxt({ font: { color: "FFA6A6A6" } })), txt("Kontrakt rozliczony w 100%", lTxt())]);
+  leg.push([]); leg.push([txt("Skrót", lNagl), txt("PM", lNagl)]);
+  [...pmOsoby].sort((a, b) => nazwaOsoby(a).localeCompare(nazwaOsoby(b), "pl")).forEach((o) => leg.push([txt(wplInicjaly(o), lTxt()), txt(nazwaOsoby(o), lTxt())]));
+  leg.push([]); leg.push([txt("Zasady", lNagl), { s: lNagl }]);
+  [["Pusty numer FV", "prognoza wpływu wpisana przez PM (data i kwota spodziewanej zapłaty) — kursywą, granatowo"],
     ["Numer FV", "faktura — numer, daty i kwoty wpisuje Księgowość"],
-    ["Zapłacono TAK", "pieniądze wpłynęły — zaznacza Księgowość"],
-    ["Kolumny tygodni", "brutto transzy w tygodniu jej daty płatności; tygodnie ISO (poniedziałek–niedziela)"],
+    ["Zapłacono TAK / NIE", "zielone — pieniądze wpłynęły; czerwone — jeszcze nie (zaznacza Księgowość)"],
+    ["Kolumny tygodni", "brutto transzy w tygodniu jej daty płatności; tygodnie ISO (poniedziałek–niedziela); bieżący tydzień wyróżniony"],
     ["Czerwona data płatności", "transza niezapłacona po terminie"],
-  ].forEach(([a, b]) => leg.push([_txt(a, STYLE.TEKST_POGR), _txt(b, STYLE.TEKST)]));
-  leg.push([]); leg.push([_txt(`Wygenerowano z generatora raportów Abyard: ${fmtPL(dzis)}`, STYLE.PODPIS)]);
+  ].forEach(([a, b]) => leg.push([txt(a, lTxt({ font: { b: true } })), txt(b, lTxt())]));
+  leg.push([]); leg.push([txt(`Wygenerowano z generatora raportów Abyard: ${fmtPL(dzis)}`, { font: seg({ color: "FF6E6A62" }), al: { h: "left", v: "center" } })]);
 
+  const ost = w.length, kolOst = adres(10 + nTyg, 1).replace(/\d+$/, "");
+  const biezacy = "AND(TODAY()>=K$1,TODAY()<K$1+7)";
   pobierzXlsx([
-    { nazwa: "Arkusz1", kolumny: [{ szer: 6 }, { szer: 9 }, { szer: 26 }, { szer: 12 }, { szer: 12 }, { szer: 15 }, { szer: 15 }, { szer: 13 }, { szer: 11 }, { szer: 13 }, ...tygodnie.map(() => ({ szer: 11 }))],
-      zamrozenie: { wiersze: 4, kolumny: 0 }, wiersze: w },
-    { nazwa: "DANE LEGENDA", kolumny: [{ szer: 28 }, { szer: 80 }], wiersze: leg },
+    { nazwa: "Arkusz1", bezSiatki: true, wysokosci: wys,
+      kolumny: [5.71, 10.43, 28.57, 13.29, 13.29, 17.14, 17.14, 13.71, 13.71, 15.29, ...tygodnie.map(() => 11.86)].map((szer) => ({ szer })),
+      zamrozenie: { wiersze: 4, kolumny: 3 }, wiersze: w,
+      warunkowe: [
+        { zakres: `C5:C${ost}`, formula: `LEFT($C5,8)="prognoza"`, styl: { font: { b: false, i: true, color: "FF1F4E79" } } },
+        { zakres: `K2:${kolOst}3`, formula: biezacy, styl: { font: { color: CZ }, fill: ZOL } },
+        { zakres: `K1:${kolOst}1`, formula: biezacy, styl: { font: { b: true, i: false, color: ZOL } } },
+        { zakres: `K4:${kolOst}${ost}`, formula: biezacy, styl: { fill: "FFF7F3EA", border: { l: ["thin", ZOL], r: ["thin", ZOL] } } },
+      ] },
+    { nazwa: "DANE LEGENDA", bezSiatki: true, kolumny: [{ szer: 28 }, { szer: 80 }], wiersze: leg },
   ], `CASH FLOW WPLYWY Z FV ${dzis}`);
 }
 
