@@ -63,6 +63,8 @@ export const STYLE = {
   PROC: 30,         // „0%" z ułamka, wyśrodkowany
   SZ_TEKST: 31, SZ_KWOTA: 32, SZ_DATA: 33, SZ_PROC: 34, SZ_SRODEK: 35, // wiersze rozliczone (szary tekst)
   DATA_CZERWONA: 36, // data po terminie (czerwona, pogrubiona)
+  ZAPL_TAK: 37,     // „Zapłacono: TAK” — zielone wypełnienie
+  ZAPL_NIE: 38,     // „Zapłacono: NIE” — czerwone wypełnienie
 };
 
 const enc = new TextEncoder();
@@ -134,7 +136,7 @@ const STYLES_XML =
     `<font><sz val="11"/><color rgb="FFA6A6A6"/><name val="Calibri"/></font>` +
     `<font><b/><sz val="11"/><color rgb="FFC0392B"/><name val="Calibri"/></font>` +
   `</fonts>` +
-  `<fills count="11">` +
+  `<fills count="13">` +
     `<fill><patternFill patternType="none"/></fill>` +
     `<fill><patternFill patternType="gray125"/></fill>` +
     `<fill><patternFill patternType="solid"><fgColor rgb="FF0F0F0E"/></patternFill></fill>` +
@@ -146,6 +148,8 @@ const STYLES_XML =
     `<fill><patternFill patternType="solid"><fgColor rgb="FF00B0F0"/></patternFill></fill>` +
     `<fill><patternFill patternType="solid"><fgColor rgb="FFFFC000"/></patternFill></fill>` +
     `<fill><patternFill patternType="solid"><fgColor rgb="FFC5E0B4"/></patternFill></fill>` +
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFC6EFCE"/></patternFill></fill>` +
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFFFC7CE"/></patternFill></fill>` +
   `</fills>` +
   `<borders count="2">` +
     `<border><left/><right/><top/><bottom/><diagonal/></border>` +
@@ -158,7 +162,7 @@ const STYLES_XML =
     `</border>` +
   `</borders>` +
   `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-  `<cellXfs count="37">` +
+  `<cellXfs count="39">` +
     // 0 domyślny
     `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>` +
     // 1 nagłówek ciemny (żółty tekst na czerni)
@@ -215,6 +219,8 @@ const STYLES_XML =
     `<xf numFmtId="9" fontId="6" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
     `<xf numFmtId="0" fontId="6" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
     `<xf numFmtId="165" fontId="7" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
+    `<xf numFmtId="0" fontId="1" fillId="11" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
+    `<xf numFmtId="0" fontId="1" fillId="12" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>` +
   `</cellXfs>` +
   `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
   `</styleSheet>`;

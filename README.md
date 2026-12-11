@@ -124,7 +124,7 @@ Model jak w dawnym pliku Excel: **jeden wiersz = jedna transza** z jedną datą 
 numer FV, transza jest zablokowana dla PM (pilnuje tego baza). Zapłacono: tylko TAK/NIE, bez płatności
 częściowych. Alerty: niezapłacona transza po dacie płatności oraz aktywna inwestycja bez prognozy
 najbliższego wpływu. Zakładka „Kalendarz wpływów” pokazuje niezapłacone transze tydzień po tygodniu.
-Eksport „⤓ Excel” odtwarza układ pliku „CASH FLOW WPŁYWY Z FV” (Arkusz1 + DANE LEGENDA).
+Eksport „⤓ Pobierz Excel” odtwarza układ pliku „CASH FLOW WPŁYWY Z FV” (Arkusz1 + DANE LEGENDA).
 Tygodnie liczone wg ISO 8601 (poniedziałek–niedziela), więc numery mogą różnić się o 1 od
 `TYDZIEŃ.NUM(…;1)` ze starego pliku Excel.
 

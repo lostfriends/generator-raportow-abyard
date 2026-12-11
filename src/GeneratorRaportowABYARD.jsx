@@ -3089,9 +3089,9 @@ export default function GeneratorRaportowABYARD() {
 
           {/* Eksport dla inwestora — sam harmonogram + cashflow do .xlsx (załącznik do maila) */}
           <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.linia}`, display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-            <button type="button" style={btnGhost} onClick={() => eksportHarmonogramCashflow(form)}
+            <button type="button" style={btnExcel} onClick={() => eksportHarmonogramCashflow(form)}
               title="Pobierz sam harmonogram robót i harmonogram finansowy jako plik Excel — gotowy załącznik do maila (np. dla inwestora)">
-              ⬇ Eksport harmonogramu i cashflow (Excel)
+              {ETYKIETA_EXCEL}
             </button>
             <span style={{ fontSize: 12, color: C.szary, lineHeight: 1.5, maxWidth: 460 }}>
               Osobny plik <strong>.xlsx</strong> z samym harmonogramem i {harmonogramMaKwoty(form.harmonogram) ? "harmonogramem finansowym" : "harmonogramem finansowym (gdy uzupełnisz wartości umowy)"} — bez opisów, zdjęć i oceny PM. Kwoty i daty jako edytowalne liczby, do wysłania inwestorowi.
@@ -4385,8 +4385,8 @@ function WidokKtoCoProwadzi({ jestAdmin, email, onForm, onArchiwum, onCashflow, 
             <button
               onClick={pobierzZestawienieXLSX}
               title={`Prosta tabela: inwestycja, kto prowadzi, rozpoczęcie, zakończenie — do wklejenia w notatkę z narady`}
-              style={{ background: C.zolty, color: C.czarny, border: "none", padding: "9px 16px", borderRadius: 6, fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>
-              ⤓ Pobierz XLSX
+              style={btnExcel}>
+              {ETYKIETA_EXCEL}
             </button>
           </>}
         />
@@ -4618,8 +4618,8 @@ function WidokCashflowGlobalny({ jestAdmin, email, onForm, onArchiwum, onKoordyn
                 catch (e) { console.error(e); pokazToast && pokazToast("Nie udało się zbudować pliku XLSX"); }
               }}
               title={`Arkusze: „Całość" (pełna oś czasu), osobny arkusz na każdy rok (${p && p.lata.length ? p.lata.join(", ") : "wg danych"}) oraz „Inwestycje". Plik nie zależy od roku wybranego na ekranie.`}
-              style={{ background: C.zolty, color: C.czarny, border: "none", padding: "9px 16px", borderRadius: 6, fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>
-              ⤓ Pobierz XLSX
+              style={btnExcel}>
+              {ETYKIETA_EXCEL}
             </button>
           </>}
         />
@@ -7140,7 +7140,7 @@ function eksportWplywy(kontrakty, osobyMap, pmowieKontraktu) {
         p.termin_platnosci ? _dat(p.termin_platnosci, poTerminie ? STYLE.DATA_CZERWONA : D) : { s: D },
         wplNum(p.netto) != null ? _num(wplNum(p.netto), K) : { s: K },
         b != null ? _num(b, K) : { s: K },
-        _txt(wplZaplacona(p) ? "TAK" : "NIE", S),
+        wplZaplacona(p) ? _txt("TAK", STYLE.ZAPL_TAK) : _txt("NIE", STYLE.ZAPL_NIE),
         _txt(k.strona === "ABYARD" ? "ABY" : k.strona || "", S),
         wart ? _num(narast / wart, P) : { s: P },
         ...tygodnie.map((_, j) => (j === i && b ? _num(b, STYLE.LICZBA_ZOLTA) : { s: STYLE.LICZBA })),
@@ -7505,7 +7505,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
           akcje={<>
             <button onClick={wczytaj} style={{ ...miniBtn, padding: "8px 14px", fontWeight: 600 }}>↻ Odśwież</button>
             <button onClick={() => { try { eksportWplywy(widoczne, osobyMap, pmowieKontraktu); } catch (e) { console.error(e); pokazToast("Nie udało się zbudować pliku XLSX"); } }}
-              style={{ ...miniBtn, padding: "8px 14px", fontWeight: 600 }} title="Eksport widocznych kontraktów (wg filtrów) w układzie dawnego pliku Excel">⤓ Excel</button>
+              style={btnExcel} title="Eksport widocznych kontraktów (wg filtrów) w układzie dawnego pliku Excel">{ETYKIETA_EXCEL}</button>
             {ksiegowo && <button style={{ ...btnPrimary, padding: "9px 16px" }} onClick={() => setEdytowanyKontrakt({})}>+ Kontrakt</button>}
           </>}
         />
@@ -7695,6 +7695,9 @@ const grid2 = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(2
 const btnPrimary = { background: C.zolty, color: C.czarny, border: "none", padding: "11px 22px", borderRadius: 6, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit" };
 const btnGhost = { background: "transparent", color: C.czarny, border: `1.5px solid ${C.czarny}`, padding: "10px 18px", borderRadius: 6, fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit" };
 const btnGhostDark = { background: "transparent", color: C.bialy, border: `1.5px solid ${C.bialy}`, padding: "8px 16px", borderRadius: 6, fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit" };
+// Jeden wygląd i jedna nazwa przycisku eksportu do Excela w całym generatorze.
+const ETYKIETA_EXCEL = "⤓ Pobierz Excel";
+const btnExcel = { background: C.zolty, color: C.czarny, border: "none", padding: "9px 16px", borderRadius: 6, fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
 const miniBtn = { background: C.bialy, border: `1px solid ${C.linia}`, borderRadius: 4, padding: "5px 12px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" };
 // Plakietka wstrzymanej inwestycji — spójna w koordynacji i „Kto co prowadzi".
 const odznakaWstrzymana = { fontSize: 10.5, fontWeight: 700, color: "#B9791A", background: "#FBF0DC", padding: "1px 6px", borderRadius: 4, marginLeft: 6, verticalAlign: "middle" };
