@@ -1033,6 +1033,14 @@ export async function usunPozycjeWplywow(id) {
   if (!data || data.length === 0) throw new Error("Brak uprawnień do usunięcia tej pozycji.");
 }
 
+// Ostatnie wpływy: transze oznaczone jako zapłacone w ostatnich `dni` dniach
+// (data oznaczenia i kto oznaczył) — dla wszystkich z dostępem do modułu.
+export async function ostatnieWplaty(dni = 14) {
+  const { data, error } = await supabase.rpc("wplywy_ostatnie_wplaty", { p_dni: dni });
+  if (error) throw error;
+  return data || [];
+}
+
 // Historia zmian rekordu (kontraktu lub pozycji) — Admin i Księgowość.
 export async function historiaWplywow(rekordId) {
   const { data, error } = await supabase

@@ -405,3 +405,30 @@ update public.wplywy_pozycje set status_zaplaty = 'NIE' where status_zaplaty not
 alter table public.wplywy_pozycje drop constraint if exists wplywy_pozycje_status_zaplaty_check;
 alter table public.wplywy_pozycje add constraint wplywy_pozycje_status_zaplaty_check
   check (status_zaplaty in ('NIE', 'TAK'));
+
+-- ---------------------------------------------------------------------------
+-- Ostatnie wpływy: transze oznaczone w aplikacji jako „Zapłacono: TAK”
+-- w ostatnich p_dni dniach (z historii; zmiany robione SQL-em, kto = null, pomijane).
+-- Zwraca tylko transze, które nadal są zapłacone — odznaczenie znika z listy.
+-- SECURITY DEFINER: historia jest dostępna tylko Księgowości, a tę listę widzi każdy
+-- z dostępem do modułu (PM, Admin, Księgowość) — zwracamy wyłącznie datę i osobę.
+-- ---------------------------------------------------------------------------
+create or replace function public.wplywy_ostatnie_wplaty(p_dni int default 14)
+returns table (pozycja_id uuid, kiedy timestamptz, kto text)
+language sql security definer set search_path = public stable as $$
+  select distinct on (h.rekord_id) h.rekord_id, h.kiedy,
+         coalesce(nullif(u.imie_nazwisko, ''), u.email, '—')
+  from public.wplywy_historia h
+  join public.wplywy_pozycje p on p.id = h.rekord_id and p.status_zaplaty = 'TAK'
+  left join public.uzytkownicy u on u.id = h.kto
+  where public.ma_uprawnienia()
+    and h.tabela = 'wplywy_pozycje'
+    and h.kto is not null
+    and h.kiedy >= now() - make_interval(days => greatest(1, least(coalesce(p_dni, 14), 90)))
+    and h.nowe->>'status_zaplaty' = 'TAK'
+    and (h.operacja = 'INSERT'
+         or (h.operacja = 'UPDATE' and coalesce(h.stare->>'status_zaplaty', 'NIE') <> 'TAK'))
+  order by h.rekord_id, h.kiedy desc;
+$$;
+revoke all on function public.wplywy_ostatnie_wplaty(int) from public, anon;
+grant execute on function public.wplywy_ostatnie_wplaty(int) to authenticated;

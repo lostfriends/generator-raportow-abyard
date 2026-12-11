@@ -76,6 +76,7 @@ import {
   zapiszPozycjeWplywow,
   usunPozycjeWplywow,
   historiaWplywow,
+  ostatnieWplaty,
 } from "./supabase";
 import { pobierzXlsx, adres, STYLE } from "./xlsx";
 
@@ -6987,6 +6988,15 @@ const wplZaplacona = (poz) => poz.status_zaplaty === "TAK";
 const wplBrutto = (poz, k) => wplNum(poz.brutto) ?? (wplNum(poz.netto) != null ? Math.round(wplNum(poz.netto) * (1 + wplVat(poz, k) / 100) * 100) / 100 : null);
 // Zapłacona transza jest zafakturowana, nawet gdy numeru FV nie wpisano. Liczone na bieżąco:
 // odznaczenie „Zapłacono” bez numeru FV przywraca prognozę.
+// Data i godzina z timestamptz w strefie przeglądarki: „DD.MM.RRRR GG:MM”.
+const wplDataCzas = (ts) => {
+  const d = new Date(ts);
+  if (isNaN(d)) return "";
+  const z = (n) => String(n).padStart(2, "0");
+  return `${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`;
+};
+const WPL_DNI_WPLAT = 14;
+const WPL_DNI_CHIPU = 7;
 const wplJestFv = (poz) => wplMaFv(poz) || wplZaplacona(poz);
 const wplStanPozycji = (poz) => (wplZaplacona(poz) ? "zaplacono" : wplMaFv(poz) ? "fv" : "prognoza");
 
@@ -7298,7 +7308,7 @@ function FormularzKontraktuWplywow({ kontrakt, projekty, osoby, zajeteProjekty, 
 /* ---------- Transza: wiersz tabeli (podgląd / edycja wg roli) ----------
    Kolumny jak w Excelu. PM edytuje tylko transzę bez FV i niezapłaconą
    (opis, data płatności, netto/brutto) i może ją usunąć. Księgowość — wszystko. */
-function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, narastajaco, onZapisz, onUsun, onHistoria, nowa, onAnulujNowa }) {
+function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, narastajaco, wplata, onZapisz, onUsun, onHistoria, nowa, onAnulujNowa }) {
   const [edycja, setEdycja] = React.useState(!!nowa);
   const [d, setD] = React.useState(poz);
   React.useEffect(() => { if (!edycja) setD(poz); }, [poz, edycja]);
@@ -7368,7 +7378,8 @@ function WierszTranszy({ poz, kontrakt, rola, mojKontrakt, dzis, poTerminie, nar
       <td data-l="Data płatności" style={{ ...td, fontWeight: czerw ? 700 : 500, color: czerw ? C.czerwony : undefined }}>{fmtPL(poz.termin_platnosci) || <span style={{ color: C.zoltyDeep, fontWeight: 700 }}>brak daty</span>}</td>
       <td data-l="Netto [zł]" style={{ ...td, textAlign: "right" }}>{wplZl(wplNum(poz.netto), 2)}</td>
       <td data-l="Brutto [zł]" style={{ ...td, textAlign: "right", fontWeight: 600 }}>{wplZl(wplBrutto(poz, kontrakt), 2)}</td>
-      <td data-l="Zapłacono" style={td}><Chip wariant={wplZaplacona(poz) ? "ok" : "neutral"}>{wplZaplacona(poz) ? "TAK" : "NIE"}</Chip></td>
+      <td data-l="Zapłacono" style={td}><Chip wariant={wplZaplacona(poz) ? "ok" : "neutral"} title={wplata ? `Oznaczono jako zapłacone ${wplDataCzas(wplata.kiedy)} — ${wplata.kto}` : undefined}>{wplZaplacona(poz) ? "TAK" : "NIE"}</Chip>
+        {wplata && <div style={{ fontSize: 10.5, color: C.zielony, marginTop: 2, whiteSpace: "nowrap" }}>{wplDataCzas(wplata.kiedy).slice(0, 5)}</div>}</td>
       <td data-l="Zaawans." style={{ ...td, textAlign: "right", color: C.szary, fontSize: 12 }}>{narastajaco == null ? "—" : `${Math.round(narastajaco * 100)}%`}</td>
       <td className="wpl-akcje" style={td}>
         {mozeEdytowac && <button style={{ ...miniBtn, fontWeight: 700, borderColor: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor, color: ks ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor }}
@@ -7461,6 +7472,8 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   const [rozwiniete, setRozwiniete] = React.useState({});
   const [edytowanyKontrakt, setEdytowanyKontrakt] = React.useState(null);
   const [nowePozycje, setNowePozycje] = React.useState({});
+  const [wplaty, setWplaty] = React.useState([]);
+  const [pokazWplaty, setPokazWplaty] = React.useState(true);
   const [historia, setHistoria] = React.useState(null);
   const [tryb, setTryb] = React.useState(() => { try { return localStorage.getItem("wplywy_tryb2") || "kontrakty"; } catch { return "kontrakty"; } });
   React.useEffect(() => { try { localStorage.setItem("wplywy_tryb2", tryb); } catch { /* brak localStorage */ } }, [tryb]);
@@ -7471,6 +7484,8 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
     try {
       const [k, p, o, pr] = await Promise.all([listaWplywow(), projektyDoWplywow(), osobyDoWplywow(), przypisaniaDoWplywow()]);
       setKontrakty(k); setProjekty(p); setOsoby(o); setPrzypisania(pr); setBlad("");
+      // Lista „Ostatnie wpływy” jest dodatkiem — jej błąd nie blokuje modułu.
+      ostatnieWplaty(WPL_DNI_WPLAT).then(setWplaty).catch((e) => { console.error(e); setWplaty([]); });
     } catch (e) {
       console.error(e);
       setBlad("Nie udało się wczytać wpływów. Odśwież stronę; jeśli problem wraca — daj znać administratorowi.");
@@ -7504,6 +7519,17 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   }, [kontrakty, filtr, pmowieKontraktu, jestPmKontraktu, projMap, dzis]);
 
   const prz = React.useMemo(() => wplPrzekroj(widoczne, dzis), [widoczne, dzis]);
+  const wplatyMap = React.useMemo(() => Object.fromEntries(wplaty.map((w) => [w.pozycja_id, w])), [wplaty]);
+  // Ostatnie wpływy w obrębie widocznych kontraktów (filtry PM / strona / „tylko moje” działają).
+  const listaWplat = React.useMemo(() => {
+    const out = [];
+    for (const k of widoczne) for (const p of k.pozycje || []) {
+      const w = wplatyMap[p.id];
+      if (w) out.push({ ...w, k, p });
+    }
+    return out.sort((a, b) => String(b.kiedy).localeCompare(String(a.kiedy)));
+  }, [widoczne, wplatyMap]);
+  const granicaChipu = Date.now() - WPL_DNI_CHIPU * 864e5;
   const pmowieWszyscy = React.useMemo(() => {
     const ids = new Set(); kontrakty.forEach((k) => pmowieKontraktu(k).forEach((i) => ids.add(i)));
     return [...ids].filter((i) => osobyMap[i]).sort((a, b) => nazwaOsoby(osobyMap[a]).localeCompare(nazwaOsoby(osobyMap[b]), "pl"));
@@ -7618,6 +7644,31 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
 
           {tryb === "kontrakty" && (<>
             <section style={card}>
+              <div style={{ ...secTitle, display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }} onClick={() => setPokazWplaty((x) => !x)}>
+                <span><span style={{ color: C.zolty, fontWeight: 700 }}>/ </span>Ostatnie wpływy — oznaczone jako zapłacone w ostatnich {WPL_DNI_WPLAT} dniach</span>
+                <span style={{ marginLeft: "auto", fontSize: 12, color: C.szary, fontWeight: 500 }}>{listaWplat.length ? `${listaWplat.length} · ${wplZl(listaWplat.reduce((s, x) => s + (wplBrutto(x.p, x.k) || 0), 0))} zł brutto` : ""} {pokazWplaty ? "▾" : "▸"}</span>
+              </div>
+              {pokazWplaty && (listaWplat.length === 0
+                ? <div style={{ fontSize: 13, color: C.szary }}>Brak transz oznaczonych jako zapłacone w ostatnich {WPL_DNI_WPLAT} dniach.</div>
+                : <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
+                    <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+                      <thead><tr>{["Oznaczono", "Kontrakt", "Transza", "Brutto [zł]", "Oznaczył(a)"].map((h, i) => <th key={h} style={{ ...thP, textAlign: i === 3 ? "right" : "left" }}>{h}</th>)}</tr></thead>
+                      <tbody>
+                        {listaWplat.map((x) => (
+                          <tr key={x.pozycja_id} style={{ borderTop: `1px solid ${C.linia}` }}>
+                            <td style={{ padding: "6px 8px", whiteSpace: "nowrap", fontFamily: C.mono, fontSize: 12 }}>{wplDataCzas(x.kiedy)}</td>
+                            <td style={{ padding: "6px 8px" }}><button style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontWeight: 700, textAlign: "left", color: C.czarny, textDecoration: "underline" }} onClick={() => otworzKontrakt(x.k)}>{x.k.nazwa}</button></td>
+                            <td style={{ padding: "6px 8px", color: C.szary }}>{[x.p.lp != null ? `${x.p.lp}.` : "", wplMaFv(x.p) ? x.p.nr_fv : "", x.p.opis || ""].filter(Boolean).join(" ")}</td>
+                            <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: 700, color: C.zielony, whiteSpace: "nowrap" }}>{wplZl(wplBrutto(x.p, x.k), 2)}</td>
+                            <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{x.kto}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>)}
+            </section>
+
+            <section style={card}>
               <div style={secTitle}><span style={{ color: C.zolty, fontWeight: 700 }}>/ </span>Do wpływu w tygodniach — tys. zł brutto, bez zapłaconych</div>
               <div className="tabela-scroll-own" style={{ overflowX: "auto" }}>
                 <table style={{ borderCollapse: "collapse", minWidth: "100%" }}>
@@ -7658,6 +7709,8 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
               const st = WPL_STATUS[k.status] || { nazwa: k.status, kolor: C.linia };
               const wart = wplNum(k.wartosc_netto) || 0;
               let narast = 0;
+              const ostWplata = (k.pozycje || []).map((p) => wplatyMap[p.id]).filter((w) => w && new Date(w.kiedy).getTime() >= granicaChipu)
+                .sort((a, b) => String(b.kiedy).localeCompare(String(a.kiedy)))[0];
               return (
                 <section key={k.id} style={{ ...card, padding: 0, overflow: "hidden", opacity: k.rozliczony ? 0.7 : 1 }}>
                   <div onClick={() => setRozwiniete((r) => ({ ...r, [k.id]: !r[k.id] }))}
@@ -7678,6 +7731,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                       {al.liczbaPoTerminie > 0 && <Chip wariant="warn" title="Niezapłacone transze z minioną datą płatności">{al.liczbaPoTerminie} po terminie</Chip>}
                       {al.brakPrognozy && <Chip wariant="hold" title={al.brakPrognozy}>brak prognozy</Chip>}
                       {al.niepelne && <Chip wariant="hold" title={al.niepelne}>transze &lt; 100%</Chip>}
+                      {ostWplata && <Chip wariant="ok" title={`Ostatnio oznaczono wpłatę ${wplDataCzas(ostWplata.kiedy)} — ${ostWplata.kto}`}>wpłynęło {wplDataCzas(ostWplata.kiedy).slice(0, 5)}</Chip>}
                       {ps.doRozliczenia && <Chip wariant="ok" title="Zapłacono całą wartość brutto — Księgowość może oznaczyć jako rozliczony">do rozliczenia</Chip>}
                       {k.rozliczony && <Chip>rozliczony</Chip>}
                       {moj && !ksiegowo && <Chip wariant="hold">mój</Chip>}
@@ -7700,7 +7754,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                             {(k.pozycje || []).map((p) => {
                               narast += wplNum(p.netto) || 0;
                               return <WierszTranszy key={p.id} poz={p} kontrakt={k} rola={rola} mojKontrakt={moj} dzis={dzis}
-                                poTerminie={al.poTerminie[p.id]} narastajaco={wart ? narast / wart : null}
+                                poTerminie={al.poTerminie[p.id]} narastajaco={wart ? narast / wart : null} wplata={wplatyMap[p.id]}
                                 onZapisz={(d) => zapiszPozycje(k, d)} onUsun={usunPozycje} onHistoria={ksiegowo ? (x) => pokazHistorie(x, k) : null} />;
                             })}
                             {nowePozycje[k.id] && (
