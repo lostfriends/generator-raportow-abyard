@@ -8019,6 +8019,35 @@ const narNumer = (n) => (n ? `${n.numer}/${n.rok}` : "");
 const narDniTyg = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
 const narDzienTyg = (iso) => (iso ? narDniTyg[new Date(iso + "T12:00:00Z").getUTCDay()] : "");
 
+// Data zdarzenia wpisu do sortowania: pole „data”, a gdy puste (wpisy z importu
+// notatki .docx) — pierwsza data w treści (DD.MM, DD.MM.RR, DD.MM.RRRR; brak roku =
+// rok utworzenia wpisu). Bez żadnej daty — null (wpis dziedziczy datę poprzedniego).
+const NAR_RX_DATA = /(?<![\d,])(\d{1,2})\.(\d{1,2})(?:\.(\d{4}|\d{2}))?(?![\d,])/g;
+function narDataWpisu(w) {
+  if (w.data) return w.data;
+  const rokDom = Number((w.utworzono || "").slice(0, 4)) || new Date().getFullYear();
+  for (const m of String(w.tresc || "").matchAll(NAR_RX_DATA)) {
+    const d = Number(m[1]), mi = Number(m[2]);
+    if (d < 1 || d > 31 || mi < 1 || mi > 12) continue;
+    let rok = m[3] ? Number(m[3]) : rokDom;
+    if (rok < 100) rok += 2000;
+    const iso = (r) => `${r}-${String(mi).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    // DD.MM bez roku, wypadające > 3 mies. po utworzeniu wpisu — to zeszły rok
+    return !m[3] && w.utworzono && iso(rok) > wplDodajDni(String(w.utworzono).slice(0, 10), 92) ? iso(rok - 1) : iso(rok);
+  }
+  return null;
+}
+// Wpisy chronologicznie wg daty zdarzenia; przy równej dacie — kolejność dodania (lp).
+// Import notatki dokładał sekcję „Uwagi” (starsze sprawy) za „Zaawansowaniem”, więc
+// sama kolejność dodania pokazywała stare wpisy jako najnowsze.
+function narSortujWpisy(wpisy) {
+  let poprz = "";
+  return wpisy
+    .map((w, i) => { const k = narDataWpisu(w) || poprz; poprz = k; return { w, k, i }; })
+    .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : a.i - b.i))
+    .map((o) => o.w);
+}
+
 // Najbliższa środa od dziś (włącznie) — domyślny termin nowej narady.
 function narNajblizszaSroda(dzis) {
   const d = new Date(dzis + "T12:00:00Z");
@@ -8027,36 +8056,135 @@ function narNajblizszaSroda(dzis) {
 }
 
 // Stan wpływów kontraktu do notatki (kwoty brutto).
+//   null                 — nie wiadomo (moduł Wpływy się nie wczytał),
+//   { brakKontraktu }    — inwestycja nie ma kontraktu w module Wpływy,
+//   w pozostałych razach podział wartości kontraktu na: wpłynęło / FV do zapłaty /
+//   prognozy PM / bez transz oraz ocena, czy prognozy są uzupełnione.
+// Prognozy są „kompletne”, gdy (te same reguły co alerty modułu Wpływy):
+//   – każda niezapłacona transza ma datę płatności,
+//   – transze pokrywają całą wartość kontraktu,
+//   – jest najbliższy planowany wpływ (gdy z wartości coś zostało),
+//   – żadna prognoza PM (transza bez FV) nie ma daty w przeszłości — przeterminowana
+//     prognoza to prognoza do aktualizacji, a nie zaległość klienta.
 function narWplywy(k, dzis) {
-  if (!k) return null;
+  if (k === undefined) return null;
+  if (!k) return { brakKontraktu: true };
   const ps = wplPodsumowanieKontraktu(k);
-  if (!ps.wartBrutto && !(k.pozycje || []).length) return null;
-  let poTermLiczba = 0, poTermKwota = 0, najblizszy = null;
+  let fvKwota = 0, progKwota = 0, otwarte = 0, bezDaty = 0, maPrzyszla = false, najblizszy = null;
+  let fvPoTermLiczba = 0, fvPoTermKwota = 0, progPoTermLiczba = 0, progPoTermKwota = 0;
   for (const p of k.pozycje || []) {
     if (wplZaplacona(p)) continue;
     const b = wplBrutto(p, k) || 0;
-    if (p.termin_platnosci && p.termin_platnosci < dzis) { poTermLiczba++; poTermKwota += b; }
-    else if (p.termin_platnosci && (!najblizszy || p.termin_platnosci < najblizszy.data))
-      najblizszy = { data: p.termin_platnosci, kwota: b, fv: wplJestFv(p) };
+    const fv = wplJestFv(p);
+    otwarte += b;
+    if (fv) fvKwota += b; else progKwota += b;
+    if (!p.termin_platnosci) { bezDaty++; continue; }
+    if (p.termin_platnosci < dzis) {
+      if (fv) { fvPoTermLiczba++; fvPoTermKwota += b; } else { progPoTermLiczba++; progPoTermKwota += b; }
+    } else {
+      maPrzyszla = true;
+      if (!najblizszy || p.termin_platnosci < najblizszy.data) najblizszy = { data: p.termin_platnosci, kwota: b, fv };
+    }
+  }
+  const bezTranszy = ps.wartBrutto > 0 ? Math.max(0, ps.wartBrutto - ps.zaplacono - otwarte) : 0;
+  const rozliczony = !!k.rozliczony;
+  const braki = [];
+  if (!rozliczony) {
+    if (bezDaty) braki.push(`${bezDaty} ${odmiana(bezDaty, ["transza", "transze", "transz"])} bez daty płatności`);
+    if (progPoTermLiczba) braki.push(`${progPoTermLiczba} ${odmiana(progPoTermLiczba, ["prognoza przeterminowana", "prognozy przeterminowane", "prognoz przeterminowanych"])} (${wplZl(progPoTermKwota)} zł)`);
+    if (bezTranszy > 1) braki.push(`transze pokrywają ${Math.floor((1 - bezTranszy / ps.wartBrutto) * 100)}% wartości — brakuje ${wplZl(bezTranszy)} zł`);
+    if (!maPrzyszla && !bezDaty && bezTranszy > 1) braki.push("brak prognozy najbliższego wpływu");
   }
   return {
     wartBrutto: ps.wartBrutto, zaplacono: ps.zaplacono, procZaplacono: ps.procZaplacono,
-    poTermLiczba, poTermKwota, najblizszy, rozliczony: !!k.rozliczony,
+    fvKwota, progKwota, bezTranszy,
+    fvPoTermLiczba, fvPoTermKwota, progPoTermLiczba, progPoTermKwota,
+    // zgodność wstecz (migawki): łączna liczba/kwota transz po terminie
+    poTermLiczba: fvPoTermLiczba + progPoTermLiczba, poTermKwota: fvPoTermKwota + progPoTermKwota,
+    najblizszy, rozliczony, braki, prognozyOk: !braki.length,
   };
 }
 
-// Wpływy jako części zdania: [{ t, alarm }] — alarm = po terminie / brak prognozy (na czerwono).
+// Wpływy jako części zdania: [{ t, alarm }] — alarm = na czerwono.
 function narWplywyCzesci(w) {
   if (!w) return [];
+  if (w.brakKontraktu) return [{ t: "brak kontraktu w module Wpływy" }];
   if (w.rozliczony) return [{ t: "kontrakt rozliczony" }];
-  const cz = [{ t: `wpłynęło ${wplZl(w.zaplacono)} z ${wplZl(w.wartBrutto)} zł brutto${w.procZaplacono != null ? ` (${Math.round(w.procZaplacono * 100)}%)` : ""}` }];
-  if (w.poTermLiczba) cz.push({ t: `po terminie: ${w.poTermLiczba} ${odmiana(w.poTermLiczba, ["transza", "transze", "transz"])}, ${wplZl(w.poTermKwota)} zł`, alarm: true });
-  cz.push(w.najblizszy
-    ? { t: `najbliższy wpływ: ${fmtPL(w.najblizszy.data)} – ${wplZl(w.najblizszy.kwota)} zł (${w.najblizszy.fv ? "FV" : "prognoza"})` }
-    : { t: "brak prognozy najbliższego wpływu", alarm: true });
+  const cz = [];
+  if (w.braki) cz.push(w.prognozyOk ? { t: "prognozy uzupełnione", ok: true } : { t: `PROGNOZY DO UZUPEŁNIENIA: ${w.braki.join("; ")}`, alarm: true });
+  cz.push({ t: `wpłynęło ${wplZl(w.zaplacono)} z ${wplZl(w.wartBrutto)} zł brutto${w.procZaplacono != null ? ` (${Math.round(w.procZaplacono * 100)}%)` : ""}` });
+  const fvPo = w.fvPoTermLiczba ?? w.poTermLiczba;
+  if (fvPo) cz.push({ t: `FV po terminie: ${fvPo} ${odmiana(fvPo, ["transza", "transze", "transz"])}, ${wplZl(w.fvPoTermKwota ?? w.poTermKwota)} zł`, alarm: true });
+  if (w.najblizszy) cz.push({ t: `najbliższy wpływ: ${fmtPL(w.najblizszy.data)} – ${wplZl(w.najblizszy.kwota)} zł (${w.najblizszy.fv ? "FV" : "prognoza"})` });
+  else if (!w.braki) cz.push({ t: "brak prognozy najbliższego wpływu", alarm: true });
   return cz;
 }
-const narWplywyTekst = (w) => narWplywyCzesci(w).map((c) => c.t).join(" · ");
+
+// Zestawienie prognoz wpływów dla inwestycji omawianych na naradzie.
+function narPrognozy(pozycje) {
+  const zKontr = pozycje.filter((x) => x.wplywy && !x.wplywy.brakKontraktu && !x.wplywy.rozliczony && x.wplywy.braki);
+  return {
+    zKontr,
+    ok: zKontr.filter((x) => x.wplywy.prognozyOk),
+    doUzup: zKontr.filter((x) => !x.wplywy.prognozyOk),
+    fvPo: zKontr.filter((x) => x.wplywy.fvPoTermLiczba > 0),
+    bezKontraktu: pozycje.filter((x) => x.wplywy?.brakKontraktu),
+    znane: pozycje.some((x) => x.wplywy),
+  };
+}
+
+// Pasek podziału wartości kontraktu (kolory jak w module Wpływy).
+const NAR_WPL_CZESCI = [
+  ["zaplacono", "Wpłynęło", C.zielony],
+  ["fvKwota", "FV do zapłaty", WPL_STAN.fv.kolor],
+  ["progKwota", "Prognozy PM", WPL_STAN.prognoza.kolor],
+  ["bezTranszy", "Bez transz", C.czerwony],
+];
+
+// Blok „Wpływy od kontrahenta” na karcie i w trybie narady.
+function NarWplywyBlok({ w, duzy }) {
+  const fs = duzy ? 16 : 13;
+  const et = { fontFamily: C.mono, fontSize: duzy ? 10.5 : 9, letterSpacing: "0.1em", textTransform: "uppercase", color: C.szary };
+  if (!w) return null;
+  if (w.brakKontraktu) {
+    return <div><div style={et}>Wpływy od kontrahenta</div><div style={{ marginTop: 3, color: C.szary, fontStyle: "italic", fontSize: fs }}>Brak kontraktu w module Wpływy.</div></div>;
+  }
+  if (w.rozliczony) {
+    return <div><div style={et}>Wpływy od kontrahenta</div><div style={{ marginTop: 5 }}><Chip wariant="ok">kontrakt rozliczony</Chip></div></div>;
+  }
+  const suma = NAR_WPL_CZESCI.reduce((s, [k]) => s + (w[k] || 0), 0) || 1;
+  const fvPo = w.fvPoTermLiczba ?? w.poTermLiczba;
+  return (
+    <div style={{ fontSize: fs }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span style={et}>Wpływy od kontrahenta (brutto)</span>
+        {w.braki && <Chip wariant={w.prognozyOk ? "ok" : "warn"}>{w.prognozyOk ? "prognozy uzupełnione" : "prognozy do uzupełnienia"}</Chip>}
+      </div>
+      <div role="img" aria-label={`Wpłynęło ${Math.round((w.procZaplacono || 0) * 100)}% wartości kontraktu`}
+        style={{ display: "flex", height: duzy ? 16 : 11, borderRadius: 4, overflow: "hidden", background: C.jasny, marginTop: 7, maxWidth: duzy ? 760 : 640 }}>
+        {NAR_WPL_CZESCI.map(([k, , kolor]) => (w[k] > 0 ? (
+          <div key={k} style={{ width: `${(w[k] / suma) * 100}%`, background: k === "bezTranszy" ? `repeating-linear-gradient(45deg, ${kolor} 0 4px, #F3C9C3 4px 8px)` : kolor, opacity: k === "progKwota" ? 0.75 : 1 }} />
+        ) : null))}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: duzy ? "4px 20px" : "3px 16px", marginTop: 6, fontSize: duzy ? 14 : 12 }}>
+        {NAR_WPL_CZESCI.map(([k, et2, kolor]) => (w[k] > 0 || k === "zaplacono" ? (
+          <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 6, color: k === "bezTranszy" ? C.czerwony : C.czarny, fontWeight: k === "bezTranszy" ? 700 : 400 }}>
+            <span style={{ width: 9, height: 9, borderRadius: 2, background: kolor, flexShrink: 0 }} />
+            {et2}: <strong>{wplZl(w[k])}</strong>{k === "zaplacono" && w.procZaplacono != null ? ` (${Math.round(w.procZaplacono * 100)}%)` : ""}
+          </span>
+        ) : null))}
+        <span style={{ color: C.szary }}>wartość: {wplZl(w.wartBrutto)} zł</span>
+      </div>
+      <div style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 3 }}>
+        {w.braki && w.braki.length > 0 && (
+          <div style={{ color: C.czerwony, fontWeight: 700 }}>⚠ PM: {w.braki.join(" · ")}</div>
+        )}
+        {fvPo > 0 && <div style={{ color: C.czerwony, fontWeight: 700 }}>FV po terminie: {fvPo} {odmiana(fvPo, ["transza", "transze", "transz"])}, {wplZl(w.fvPoTermKwota ?? w.poTermKwota)} zł</div>}
+        {w.najblizszy && <div>Najbliższy wpływ: <strong>{fmtPL(w.najblizszy.data)}</strong> – {wplZl(w.najblizszy.kwota)} zł ({w.najblizszy.fv ? "FV" : "prognoza"})</div>}
+      </div>
+    </div>
+  );
+}
 
 // Granica „nowe od ostatniej narady”: chwila zamknięcia ostatniej zamkniętej narady.
 function narGranica(narady) {
@@ -8075,6 +8203,7 @@ function narZloz(dane, naglowek, granica, dzis) {
   for (const x of przypisania) (pmMap[x.projekt_id] ||= []).push(x.uzytkownik);
   const wpisyMap = {};
   for (const w of wpisy) (wpisyMap[w.projekt_id] ||= []).push(w);
+  // kontrakty === null: moduł Wpływy się nie wczytał — wtedy nie oceniamy wpływów wcale.
   const kontraktMap = Object.fromEntries((kontrakty || []).filter((k) => k.projekt_id).map((k) => [k.projekt_id, k]));
   const gr = narTs(granica);
   const nazwa = (id) => (id && uzytMap[id] ? nazwaOsoby(uzytMap[id]) : "");
@@ -8086,7 +8215,7 @@ function narZloz(dane, naglowek, granica, dzis) {
   const pozycja = (p) => {
     const karta = kartaMap[p.id] || null;
     let akt = null, aktKto = null;
-    const ws = (wpisyMap[p.id] || []).map((w) => {
+    const ws = narSortujWpisy(wpisyMap[p.id] || []).map((w) => {
       const kto = w.zaktualizowal || w.autor;
       const ts = w.zaktualizowano || w.utworzono;
       if (kto && narTs(ts) > narTs(akt)) { akt = ts; aktKto = kto; }
@@ -8115,7 +8244,7 @@ function narZloz(dane, naglowek, granica, dzis) {
         podsumowanie: (r.podsumowanie || "").trim(), opoznienia: narTekst(r.opoznienia),
         status: statusZRaportu(r).kod,
       } : null,
-      wplywy: narWplywy(kontraktMap[p.id], dzis),
+      wplywy: kontrakty ? narWplywy(kontraktMap[p.id] ?? null, dzis) : null,
       aktualizacja: akt, aktualizacjaKto: nazwa(aktKto),
       aktualna: narTs(akt) > gr,
       kartaZmieniona: !!(karta?.zaktualizowal && narTs(karta.zaktualizowano) > gr),
@@ -8188,7 +8317,7 @@ function narPdfInformacje(x) {
   } else {
     auto.push({ text: "Brak raportu z budowy w generatorze.", italics: true, color: szary });
   }
-  if (x.wplywy) auto.push({ text: [{ text: "Wpływy: ", bold: true }, ...narWplywyCzesci(x.wplywy).flatMap((c, k) => [k > 0 ? " · " : "", c.alarm ? { text: c.t, color: czerwony, bold: true } : c.t])] });
+  if (x.wplywy) auto.push({ text: [{ text: "Wpływy: ", bold: true }, ...narWplywyCzesci(x.wplywy).flatMap((c, k) => [k > 0 ? " · " : "", c.alarm ? { text: c.t, color: czerwony, bold: true } : c.ok ? { text: c.t, color: PDF_KOL.zielony, bold: true } : c.t])] });
   st.push({ table: { widths: [2, "*"], body: [[
     { text: "", fillColor: PDF_KOL.zolty, border: [false, false, false, false] },
     { stack: auto, fontSize: 8.5, fillColor: "#FFF8EC", margin: [6, 4, 6, 4], border: [false, false, false, false] },
@@ -8237,6 +8366,31 @@ function narDocDefinition(n, { robocza }) {
         { text: o.data ? fmtPL(narDzienPL(o.data)) : "brak wpisów", color: o.aktualne ? ink : czerwony },
       ]),
     ] }, layout: siatka, fontSize: 9 });
+  }
+
+  const prog = narPrognozy(n.segmenty.flatMap((s) => s.pozycje));
+  if (prog.zKontr.length) {
+    content.push(sekcja("Wpływy — stan prognoz"));
+    content.push({ text: [
+      { text: `Prognozy uzupełnione: ${prog.ok.length} z ${prog.zKontr.length} kontraktów`, bold: true, color: prog.doUzup.length ? czerwony : zielony },
+      prog.fvPo.length ? { text: ` · FV po terminie: ${prog.fvPo.length} ${odmiana(prog.fvPo.length, ["kontrakt", "kontrakty", "kontraktów"])}, ${wplZl(prog.fvPo.reduce((a, x) => a + x.wplywy.fvPoTermKwota, 0))} zł brutto`, color: czerwony } : "",
+    ], fontSize: 9, margin: [0, 0, 0, 6] });
+    content.push({ table: { headerRows: 1, widths: ["*", 92, 78, 70, 82, 128], body: [
+      [thS("INWESTYCJA"), thS("PM"), thS("WPŁYNĘŁO"), thS("FV PO TERM."), thS("NAJBLIŻSZY WPŁYW"), thS("PROGNOZY")],
+      ...[...prog.doUzup, ...prog.ok].map((x) => {
+        const w = x.wplywy;
+        return [
+          { text: x.nazwa, bold: true },
+          { text: x.pmowie.join(", ") || "—", color: x.pmowie.length ? ink : czerwony },
+          { text: `${wplZl(w.zaplacono)} (${Math.round((w.procZaplacono || 0) * 100)}%)`, alignment: "right" },
+          { text: w.fvPoTermLiczba ? wplZl(w.fvPoTermKwota) : "—", alignment: "right", color: w.fvPoTermLiczba ? czerwony : ink, bold: !!w.fvPoTermLiczba },
+          { text: w.najblizszy ? `${fmtPL(w.najblizszy.data)}\n${wplZl(w.najblizszy.kwota)} (${w.najblizszy.fv ? "FV" : "progn."})` : "—" },
+          w.prognozyOk ? { text: "uzupełnione", color: zielony, bold: true } : { text: w.braki.join("; "), color: czerwony, bold: true },
+        ];
+      }),
+    ] }, layout: siatka, fontSize: 8 });
+    if (prog.bezKontraktu.length) content.push({ text: `Bez kontraktu w module Wpływy: ${prog.bezKontraktu.map((x) => x.nazwa).join(", ")}.`, fontSize: 7.5, color: szary, margin: [0, 4, 0, 0] });
+    content.push({ text: "Kwoty brutto w zł. Prognozy uzupełnione = każda niezapłacona transza ma aktualną datę płatności, a transze pokrywają całą wartość kontraktu.", fontSize: 7, color: szary2, margin: [0, 2, 0, 0] });
   }
 
   for (const s of n.segmenty) {
@@ -8310,10 +8464,42 @@ function NarAuto({ x, duzy }) {
           </div></div>
       )}
       {x.wplywy && (
-        <div style={{ flexBasis: "100%" }}><div style={et}>Wpływy od kontrahenta (brutto)</div>
-          <div style={{ marginTop: 3 }}>{narWplywyCzesci(x.wplywy).map((c, k) => (
-            <React.Fragment key={k}>{k > 0 && " · "}<span style={c.alarm ? { color: C.czerwony, fontWeight: 700 } : undefined}>{c.t}</span></React.Fragment>
-          ))}</div></div>
+        <div style={{ flexBasis: "100%", borderTop: `1px dashed ${C.linia}`, paddingTop: duzy ? 12 : 9 }}><NarWplywyBlok w={x.wplywy} duzy={duzy} /></div>
+      )}
+    </div>
+  );
+}
+
+// Zestawienie „Wpływy — stan prognoz” (ekran i tryb narady).
+function NarPrognozy({ pozycje, duzy, linki }) {
+  const p = narPrognozy(pozycje);
+  if (!p.znane) return null;
+  const fs = duzy ? 17 : 13.5;
+  const nazwa = (x) => (linki ? <a href={`#nar-${x.projekt_id}`} style={{ color: "inherit" }}>{x.nazwa}</a> : x.nazwa);
+  return (
+    <div style={{ fontSize: fs }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap", marginBottom: 10 }}>
+        <span style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: duzy ? 40 : 28, color: p.doUzup.length ? C.czerwony : C.zielony }}>
+          {p.ok.length}<span style={{ color: C.szary2, fontWeight: 400 }}> / {p.zKontr.length}</span>
+        </span>
+        <span>kontraktów z uzupełnionymi prognozami</span>
+        {p.fvPo.length > 0 && <Chip wariant="warn">FV po terminie: {p.fvPo.length} · {wplZl(p.fvPo.reduce((a, x) => a + x.wplywy.fvPoTermKwota, 0))} zł</Chip>}
+      </div>
+      {p.doUzup.length > 0 ? (
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <tbody>
+            {p.doUzup.map((x) => (
+              <tr key={x.projekt_id} style={{ borderTop: `1px solid ${C.jasny}`, verticalAlign: "top" }}>
+                <td style={{ padding: "6px 8px 6px 0", fontWeight: 700, whiteSpace: "nowrap" }}>{nazwa(x)}</td>
+                <td style={{ padding: "6px 8px", color: x.pmowie.length ? C.szary : C.czerwony, whiteSpace: "nowrap" }}>{x.pmowie.join(", ") || "brak PM"}</td>
+                <td style={{ padding: "6px 0 6px 8px", color: C.czerwony }}>{x.wplywy.braki.join(" · ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : p.zKontr.length > 0 && <div style={{ color: C.zielony, fontWeight: 700 }}>Wszystkie prognozy uzupełnione.</div>}
+      {p.bezKontraktu.length > 0 && (
+        <div style={{ fontSize: duzy ? 14 : 12, color: C.szary, marginTop: 8 }}>Bez kontraktu w module Wpływy: {p.bezKontraktu.map((x) => x.nazwa).join(", ")}.</div>
       )}
     </div>
   );
@@ -8531,6 +8717,7 @@ function NarHistoria({ x, wiersze, uzytMap, onZamknij }) {
 function TrybNarady({ notatka, onZamknij, onOdswiez }) {
   const slajdy = React.useMemo(() => {
     const s = [{ typ: "start" }];
+    if (notatka.segmenty.some((seg) => seg.pozycje.some((x) => x.wplywy))) s.push({ typ: "wplywy" });
     notatka.segmenty.forEach((seg) => seg.pozycje.forEach((x, i) => s.push({ typ: "inw", x, seg: seg.kod, lp: i + 1, ile: seg.pozycje.length })));
     s.push({ typ: "koniec" });
     return s;
@@ -8556,7 +8743,7 @@ function TrybNarady({ notatka, onZamknij, onOdswiez }) {
   const h = notatka.naglowek;
   const etyk = { fontFamily: C.mono, fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: C.zoltyDeep, marginBottom: 8 };
   const btnN = { background: "transparent", color: C.bialy, border: "1px solid rgba(255,255,255,0.25)", borderRadius: 6, padding: "8px 14px", fontSize: 15, cursor: "pointer", fontFamily: "inherit" };
-  const tytulSlajdu = (sl) => (sl.typ === "start" ? "Otwarcie" : sl.typ === "koniec" ? "Akwizycja i Kto prowadzi" : `${sl.seg} ${sl.lp}. ${sl.x.nazwa}`);
+  const tytulSlajdu = (sl) => (sl.typ === "start" ? "Otwarcie" : sl.typ === "wplywy" ? "Wpływy — stan prognoz" : sl.typ === "koniec" ? "Akwizycja i Kto prowadzi" : `${sl.seg} ${sl.lp}. ${sl.x.nazwa}`);
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 80, background: C.czarny, display: "flex", flexDirection: "column", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
@@ -8603,6 +8790,13 @@ function TrybNarady({ notatka, onZamknij, onOdswiez }) {
                   </table>
                 </div>
               </div>
+            </div>
+          )}
+          {s.typ === "wplywy" && (
+            <div>
+              <div style={etyk}><span style={{ color: C.zolty }}>/ </span>Wpływy od kontrahentów</div>
+              <h1 style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: 40, margin: "0 0 18px" }}>Stan prognoz</h1>
+              <NarPrognozy pozycje={notatka.segmenty.flatMap((seg) => seg.pozycje)} duzy />
             </div>
           )}
           {s.typ === "inw" && (
@@ -8794,7 +8988,8 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   const naNaradzie = notatka.segmenty.flatMap((s) => s.pozycje);
   const ileAkt = naNaradzie.filter((x) => x.aktualna).length;
   const mojeBez = naNaradzie.filter((x) => x.pmIds.includes(profil?.id) && !x.aktualna);
-  const nieprzydzielone = notatka.nieprzydzielone.filter((x) => jestAdmin || x.pmIds.includes(profil?.id));
+  const mojePrognozy = naNaradzie.filter((x) => x.pmIds.includes(profil?.id) && x.wplywy?.braki && !x.wplywy.prognozyOk && !x.wplywy.rozliczony);
+  const nieprzydzielone = jestAdmin ? notatka.nieprzydzielone : []; // „Poza naradą” widzi tylko admin
   const zamkniete = narady.filter((n) => n.zamknieta);
 
   return opak(<>
@@ -8816,11 +9011,14 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
       </>}
     />
 
-    {mojeBez.length > 0 && (
-      <div style={{ marginBottom: 16, padding: "10px 16px", background: "#FBECEA", border: `1px solid ${C.czerwony}`, borderRadius: 8, fontSize: 13.5 }}>
-        <strong>Do uzupełnienia przed naradą:</strong> {mojeBez.map((x, k) => (
+    {(mojeBez.length > 0 || mojePrognozy.length > 0) && (
+      <div style={{ marginBottom: 16, padding: "10px 16px", background: "#FBECEA", border: `1px solid ${C.czerwony}`, borderRadius: 8, fontSize: 13.5, display: "flex", flexDirection: "column", gap: 4 }}>
+        {mojeBez.length > 0 && <div><strong>Do uzupełnienia przed naradą:</strong> {mojeBez.map((x, k) => (
           <React.Fragment key={x.projekt_id}>{k > 0 && ", "}<a href={`#nar-${x.projekt_id}`} style={{ color: C.czerwony }}>{x.nazwa}</a></React.Fragment>
-        ))} — brak wpisu ani zmiany karty od ostatniej narady.
+        ))} — brak wpisu ani zmiany karty od ostatniej narady.</div>}
+        {mojePrognozy.length > 0 && <div><strong>Prognozy wpływów do uzupełnienia (zakładka Wpływy):</strong> {mojePrognozy.map((x, k) => (
+          <React.Fragment key={x.projekt_id}>{k > 0 && ", "}<a href={`#nar-${x.projekt_id}`} style={{ color: C.czerwony }}>{x.nazwa}</a></React.Fragment>
+        ))}.</div>}
       </div>
     )}
 
@@ -8865,6 +9063,13 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
       </section>
     </div>
 
+    {notatka.segmenty.some((s) => s.pozycje.some((x) => x.wplywy)) && (
+      <section style={card}>
+        <TytulSekcji>Wpływy — stan prognoz</TytulSekcji>
+        <NarPrognozy pozycje={naNaradzie} linki />
+      </section>
+    )}
+
     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", margin: "6px 0 16px" }}>
       <input placeholder="Szukaj: inwestycja, inwestor, PM…" value={filtr.szukaj} onChange={(e) => setFiltr({ ...filtr, szukaj: e.target.value })} style={{ ...inp, maxWidth: 320 }} />
       <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.moje} onChange={(e) => setFiltr({ ...filtr, moje: e.target.checked })} /> Tylko moje</label>
@@ -8890,7 +9095,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
       <div style={{ marginTop: 26 }}>
         <h2 style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: 20, margin: "0 0 4px" }}>Poza naradą <span style={{ color: C.szary2 }}>{nieprzydzielone.length}</span></h2>
         <p style={{ color: C.szary, fontSize: 13, margin: "0 0 12px" }}>
-          Aktywne inwestycje bez przydzielonego segmentu — nie trafiają do notatki. {jestAdmin ? "Przydziel B2C / B2B w „Edytuj” na karcie." : "Segment przydziela administrator."}
+          Widoczne tylko dla administratora. Aktywne inwestycje bez segmentu albo pomijane — nie trafiają do notatki. Przydziel B2C / B2B w „Edytuj” na karcie.
         </p>
         {nieprzydzielone.filter(pasuje).map((x) => (
           <NarKarta key={x.projekt_id} x={x} lp={null} mozeEdytowac={mozeEdytowac(x)} jestAdmin={jestAdmin} mojeId={profil?.id}

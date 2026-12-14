@@ -1090,7 +1090,7 @@ export async function daneNarady() {
     listaUzytkownikow(),
     terminyZRaportow(),
     ostatnieRaportyDoNarady(),
-    listaWplywow().catch((e) => { console.error(e); return []; }),
+    listaWplywow().catch((e) => { console.error(e); return null; }), // null = nie wczytano
   ]);
   return { narady, karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty };
 }

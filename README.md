@@ -180,7 +180,7 @@ Zakładka **„Narada”** (Admin i PM) zastępuje plik „NOTATKA ABYARD PREF.d
 |---|---|
 | nazwa inwestycji, PM, „Kto prowadzi” | generator (`projekty`, `przypisania`) |
 | rozpoczęcie / zakończenie, % zaawansowania, status terminu, podsumowanie i opóźnienia | ostatni raport z budowy |
-| wpływy: wpłynęło / po terminie / najbliższy wpływ | moduł Wpływy od kontrahentów |
+| wpływy: podział wartości kontraktu (wpłynęło / FV do zapłaty / prognozy PM / bez transz), FV po terminie, najbliższy wpływ, **stan prognoz** | moduł Wpływy od kontrahentów |
 | opis, inwestor, kontrakt, kontrakt MAB/Abyard, stan, uwagi do terminów, kontraktowanie, uwagi, opiekun klienta | karta inwestycji — PM (`narada_karty`) |
 | zaawansowanie / stan | datowane wpisy PM (`narada_wpisy`) |
 | numer, data, uczestnicy, do wiadomości, akwizycja | nagłówek narady — Admin (`narady`) |
@@ -193,10 +193,18 @@ na dzień” pokazuje datę ostatniej zmiany każdego PM. **▶ Tryb narady** to
 jedna inwestycja na slajd (← / →, Esc), dane odświeżane co minutę. „Zamknij naradę i zapisz notatkę”
 zapisuje migawkę (`narady.migawka`) i pobiera PDF. PDF każdej zamkniętej narady jest w „Archiwum narad”.
 
+Wpisy są ułożone chronologicznie wg daty zdarzenia: pole „data”, a w wpisach z importu .docx (bez daty)
+pierwsza data z treści; przy równej dacie decyduje kolejność dodania.
+
+„Wpływy — stan prognoz” (ekran, osobny slajd w trybie narady i tabela w PDF): prognozy kontraktu są
+**uzupełnione**, gdy każda niezapłacona transza ma datę płatności, żadna prognoza PM (transza bez FV)
+nie ma daty w przeszłości, transze pokrywają całą wartość kontraktu i jest zaplanowany najbliższy wpływ.
+FV po terminie (zaległość klienta) pokazywane jest osobno. PM widzi w banerze swoje kontrakty do uzupełnienia.
+
 Uprawnienia (pilnuje baza, RLS + triggery): PM edytuje karty i dodaje wpisy tylko w inwestycjach,
 do których jest przypisany. Własne wpisy poprawia i usuwa do zamknięcia narady, później tylko Admin.
-Segment B2C / B2B / „pomiń” i kolejność ustala Admin. Inwestycja bez segmentu jest w sekcji „Poza naradą”
-i nie trafia do notatki. Księgowość nie ma dostępu. Każda zmiana karty i wpisu trafia do `narada_historia`
+Segment B2C / B2B / „pomiń” i kolejność ustala Admin. Inwestycja bez segmentu albo pomijana jest w sekcji „Poza naradą”
+(widzi ją tylko Admin) i nie trafia do notatki. Księgowość nie ma dostępu. Każda zmiana karty i wpisu trafia do `narada_historia`
 (przycisk „Historia zmian” na karcie).
 
 Wdrożenie: `supabase/narada.sql`, potem jednorazowo import ostatniej notatki z pliku .docx:
