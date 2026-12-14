@@ -8270,7 +8270,7 @@ function narZloz(dane, naglowek, granica, dzis) {
     wersja: 1,
     naglowek: {
       rok: naglowek.rok, numer: naglowek.numer, data: naglowek.data,
-      uczestnicy: naglowek.uczestnicy || "", do_wiadomosci: naglowek.do_wiadomosci || "", akwizycja: naglowek.akwizycja || "",
+      uczestnicy: naglowek.uczestnicy || "", do_wiadomosci: naglowek.do_wiadomosci || "",
     },
     granica: granica || null,
     wygenerowano: new Date().toISOString(),
@@ -8410,8 +8410,6 @@ function narDocDefinition(n, { robocza }) {
     ] }, layout: siatka });
   }
 
-  content.push(sekcja("Akwizycja"));
-  content.push({ text: h.akwizycja || "—", fontSize: 9 });
 
   content.push(sekcja("Kto prowadzi"));
   content.push({ table: { headerRows: 1, widths: ["*", 150, 62, 62], body: [
@@ -8742,7 +8740,7 @@ function TrybNarady({ notatka, onZamknij, onOdswiez }) {
   const h = notatka.naglowek;
   const etyk = { fontFamily: C.mono, fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: C.zoltyDeep, marginBottom: 8 };
   const btnN = { background: "transparent", color: C.bialy, border: "1px solid rgba(255,255,255,0.25)", borderRadius: 6, padding: "8px 14px", fontSize: 15, cursor: "pointer", fontFamily: "inherit" };
-  const tytulSlajdu = (sl) => (sl.typ === "start" ? "Otwarcie" : sl.typ === "koniec" ? "Akwizycja i Kto prowadzi" : `${sl.seg} ${sl.lp}. ${sl.x.nazwa}`);
+  const tytulSlajdu = (sl) => (sl.typ === "start" ? "Otwarcie" : sl.typ === "koniec" ? "Kto prowadzi" : `${sl.seg} ${sl.lp}. ${sl.x.nazwa}`);
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 80, background: C.czarny, display: "flex", flexDirection: "column", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
@@ -8828,8 +8826,6 @@ function TrybNarady({ notatka, onZamknij, onOdswiez }) {
           )}
           {s.typ === "koniec" && (
             <div>
-              <div style={etyk}><span style={{ color: C.zolty }}>/ </span>Akwizycja</div>
-              <div style={{ fontSize: 19, lineHeight: 1.5, whiteSpace: "pre-wrap", marginBottom: 28 }}>{h.akwizycja || "—"}</div>
               <div style={etyk}><span style={{ color: C.zolty }}>/ </span>Kto prowadzi</div>
               <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 15 }}>
                 <thead><tr>{["Inwestycja", "Kto prowadzi", "Rozpoczęcie", "Zakończenie"].map((t) => <th key={t} style={{ ...thAdm, fontSize: 11 }}>{t}</th>)}</tr></thead>
@@ -8882,7 +8878,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
     const data = narNajblizszaSroda(dzis);
     const rok = Number(data.slice(0, 4));
     const numer = Math.max(0, ...narady.filter((n) => n.rok === rok).map((n) => n.numer)) + 1;
-    return { rok, numer, data, uczestnicy: ostatnia?.uczestnicy || "", do_wiadomosci: ostatnia?.do_wiadomosci || "", akwizycja: "" };
+    return { rok, numer, data, uczestnicy: ostatnia?.uczestnicy || "", do_wiadomosci: ostatnia?.do_wiadomosci || "" };
   }, [narady, ostatnia, dzis]);
   const naglowek = otwarta || nastepna;
 
@@ -9018,14 +9014,13 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
       <section style={card}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <TytulSekcji>Nagłówek notatki{otwarta ? "" : " (propozycja)"}</TytulSekcji>
-          {jestAdmin && otwarta && !nagl && <button style={miniBtn} onClick={() => setNagl({ data: otwarta.data, uczestnicy: otwarta.uczestnicy || "", do_wiadomosci: otwarta.do_wiadomosci || "", akwizycja: otwarta.akwizycja || "" })}>✎ Edytuj</button>}
+          {jestAdmin && otwarta && !nagl && <button style={miniBtn} onClick={() => setNagl({ data: otwarta.data, uczestnicy: otwarta.uczestnicy || "", do_wiadomosci: otwarta.do_wiadomosci || "" })}>✎ Edytuj</button>}
         </div>
         {nagl ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <label><span style={lbl}>Data narady</span><input type="date" value={nagl.data} onChange={(e) => setNagl({ ...nagl, data: e.target.value })} style={{ ...inp, width: 180 }} /></label>
             <label><span style={lbl}>Uczestnicy</span><textarea value={nagl.uczestnicy} onChange={(e) => setNagl({ ...nagl, uczestnicy: e.target.value })} style={{ ...ta, minHeight: 60 }} /></label>
             <label><span style={lbl}>Do wiadomości (jedna osoba w wierszu)</span><textarea value={nagl.do_wiadomosci} onChange={(e) => setNagl({ ...nagl, do_wiadomosci: e.target.value })} style={{ ...ta, minHeight: 90 }} /></label>
-            <label><span style={lbl}>Akwizycja (Dział Handlowy)</span><textarea value={nagl.akwizycja} onChange={(e) => setNagl({ ...nagl, akwizycja: e.target.value })} style={ta} /></label>
             <div style={{ display: "flex", gap: 8 }}>
               <button style={btnPrimary} disabled={pracuje || !nagl.data} onClick={zapiszNaglowek}>Zapisz</button>
               <button style={btnGhost} onClick={() => setNagl(null)}>Anuluj</button>
@@ -9035,7 +9030,6 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
           <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13.5, lineHeight: 1.45 }}>
             <div><span style={{ ...lbl, display: "inline" }}>Uczestnicy: </span>{naglowek.uczestnicy || "—"}</div>
             <div><span style={{ ...lbl, display: "inline" }}>Do wiadomości: </span>{(naglowek.do_wiadomosci || "—").split("\n").filter(Boolean).join(", ")}</div>
-            <div><span style={{ ...lbl, display: "inline" }}>Akwizycja: </span><span style={{ whiteSpace: "pre-wrap" }}>{naglowek.akwizycja || "—"}</span></div>
           </div>
         )}
       </section>

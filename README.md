@@ -183,7 +183,7 @@ Zakładka **„Narada”** (Admin i PM) zastępuje plik „NOTATKA ABYARD PREF.d
 | wpływy: podział wartości kontraktu (wpłynęło / FV do zapłaty / prognozy PM / bez transz), FV po terminie, najbliższy wpływ, **stan prognoz** | moduł Wpływy od kontrahentów |
 | opis, inwestor, kontrakt, kontrakt MAB/Abyard, stan, uwagi do terminów, kontraktowanie, uwagi, opiekun klienta | karta inwestycji — PM (`narada_karty`) |
 | zaawansowanie / stan | datowane wpisy PM (`narada_wpisy`) |
-| numer, data, uczestnicy, do wiadomości, akwizycja | nagłówek narady — Admin (`narady`) |
+| numer, data, uczestnicy, do wiadomości | nagłówek narady — Admin (`narady`) |
 
 Cykl: Admin klika „Rozpocznij naradę nr N/RRRR” (numer kolejny w roku, data = najbliższa środa,
 uczestnicy i „do wiadomości” z poprzedniej narady). PM przed naradą lub w jej trakcie dopisują wpisy

@@ -1078,7 +1078,7 @@ export async function ostatnieRaportyDoNarady() {
 export async function daneNarady() {
   const [narady, karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty] = await Promise.all([
     supabase.from("narady")
-      .select("id, rok, numer, data, uczestnicy, do_wiadomosci, akwizycja, zamknieta, zamknieto, utworzono, ma_migawke:migawka->>wersja")
+      .select("id, rok, numer, data, uczestnicy, do_wiadomosci, zamknieta, zamknieto, utworzono, ma_migawke:migawka->>wersja")
       .order("rok", { ascending: false }).order("numer", { ascending: false })
       .then(({ data, error }) => { if (error) throw error; return data || []; }),
     supabase.from("narada_karty").select("*")
