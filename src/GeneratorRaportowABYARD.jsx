@@ -8717,7 +8717,6 @@ function NarHistoria({ x, wiersze, uzytMap, onZamknij }) {
 function TrybNarady({ notatka, onZamknij, onOdswiez }) {
   const slajdy = React.useMemo(() => {
     const s = [{ typ: "start" }];
-    if (notatka.segmenty.some((seg) => seg.pozycje.some((x) => x.wplywy))) s.push({ typ: "wplywy" });
     notatka.segmenty.forEach((seg) => seg.pozycje.forEach((x, i) => s.push({ typ: "inw", x, seg: seg.kod, lp: i + 1, ile: seg.pozycje.length })));
     s.push({ typ: "koniec" });
     return s;
@@ -8743,7 +8742,7 @@ function TrybNarady({ notatka, onZamknij, onOdswiez }) {
   const h = notatka.naglowek;
   const etyk = { fontFamily: C.mono, fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: C.zoltyDeep, marginBottom: 8 };
   const btnN = { background: "transparent", color: C.bialy, border: "1px solid rgba(255,255,255,0.25)", borderRadius: 6, padding: "8px 14px", fontSize: 15, cursor: "pointer", fontFamily: "inherit" };
-  const tytulSlajdu = (sl) => (sl.typ === "start" ? "Otwarcie" : sl.typ === "wplywy" ? "Wpływy — stan prognoz" : sl.typ === "koniec" ? "Akwizycja i Kto prowadzi" : `${sl.seg} ${sl.lp}. ${sl.x.nazwa}`);
+  const tytulSlajdu = (sl) => (sl.typ === "start" ? "Otwarcie" : sl.typ === "koniec" ? "Akwizycja i Kto prowadzi" : `${sl.seg} ${sl.lp}. ${sl.x.nazwa}`);
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 80, background: C.czarny, display: "flex", flexDirection: "column", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
@@ -8790,13 +8789,6 @@ function TrybNarady({ notatka, onZamknij, onOdswiez }) {
                   </table>
                 </div>
               </div>
-            </div>
-          )}
-          {s.typ === "wplywy" && (
-            <div>
-              <div style={etyk}><span style={{ color: C.zolty }}>/ </span>Wpływy od kontrahentów</div>
-              <h1 style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: 40, margin: "0 0 18px" }}>Stan prognoz</h1>
-              <NarPrognozy pozycje={notatka.segmenty.flatMap((seg) => seg.pozycje)} duzy />
             </div>
           )}
           {s.typ === "inw" && (

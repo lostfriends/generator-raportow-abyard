@@ -196,7 +196,7 @@ zapisuje migawkę (`narady.migawka`) i pobiera PDF. PDF każdej zamkniętej nara
 Wpisy są ułożone chronologicznie wg daty zdarzenia: pole „data”, a w wpisach z importu .docx (bez daty)
 pierwsza data z treści; przy równej dacie decyduje kolejność dodania.
 
-„Wpływy — stan prognoz” (ekran, osobny slajd w trybie narady i tabela w PDF): prognozy kontraktu są
+„Wpływy — stan prognoz” (zestawienie na ekranie notatki i tabela w PDF; w trybie narady stan prognoz jest na slajdzie każdej inwestycji): prognozy kontraktu są
 **uzupełnione**, gdy każda niezapłacona transza ma datę płatności, żadna prognoza PM (transza bez FV)
 nie ma daty w przeszłości, transze pokrywają całą wartość kontraktu i jest zaplanowany najbliższy wpływ.
 FV po terminie (zaległość klienta) pokazywane jest osobno. PM widzi w banerze swoje kontrakty do uzupełnienia.
