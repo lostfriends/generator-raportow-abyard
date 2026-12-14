@@ -77,6 +77,18 @@ import {
   usunPozycjeWplywow,
   historiaWplywow,
   ostatnieWplaty,
+  // narada (notatka z cotygodniowej narady):
+  daneNarady,
+  zapiszKarteNarady,
+  dodajWpisNarady,
+  zmienWpisNarady,
+  usunWpisNarady,
+  zalozNarade,
+  zapiszNarade,
+  zamknijNarade,
+  otworzPonownieNarade,
+  migawkaNarady,
+  historiaNarady,
 } from "./supabase";
 import { pobierzXlsx, adres, STYLE } from "./xlsx";
 
@@ -1249,13 +1261,13 @@ function EkranOczekiwania({ email, onSprawdz }) {
 
 // Kontekst nawigacji: zakładka „Wpływy od kontrahentów” i tryb Księgowości
 // bez przeciągania nowych propsów przez każdy widok, który renderuje pasek.
-const NawCtx = React.createContext({ onWplywy: null, ksiegowosc: false });
+const NawCtx = React.createContext({ onWplywy: null, onNarada: null, ksiegowosc: false });
 
 function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashflow, onKoordynacja, onAdmin, onWyloguj }) {
-  const { onWplywy, ksiegowosc } = React.useContext(NawCtx);
+  const { onWplywy, onNarada, ksiegowosc } = React.useContext(NawCtx);
   // Telefon: zakładki chowają się pod przyciskiem „☰ Menu” (CSS: .nav-mob-btn / .nav-lista).
   const [menu, setMenu] = React.useState(false);
-  const etykiety = { form: "Generator", archiwum: "Archiwum raportów", cashflow: "Harmonogram finansowy", wplywy: "Wpływy od kontrahentów", "koordynacja-pm": "Kto co prowadzi", admin: "Panel admina" };
+  const etykiety = { form: "Generator", archiwum: "Archiwum raportów", cashflow: "Harmonogram finansowy", wplywy: "Wpływy od kontrahentów", narada: "Narada", "koordynacja-pm": "Kto co prowadzi", admin: "Panel admina" };
   const zakl = (kod, etykieta, onClick) => {
     const akt = aktywny === kod;
     return (
@@ -1285,6 +1297,7 @@ function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashf
           {!ksiegowosc && zakl("archiwum", "Archiwum raportów", onArchiwum)}
           {!ksiegowosc && onCashflow && zakl("cashflow", "Harmonogram finansowy", onCashflow)}
           {onWplywy && zakl("wplywy", "Wpływy od kontrahentów", onWplywy)}
+          {!ksiegowosc && onNarada && zakl("narada", "Narada", onNarada)}
           {onKoordynacja && zakl("koordynacja-pm", "Kto co prowadzi", onKoordynacja)}
           {!ksiegowosc && jestAdmin && zakl("admin", "Panel admina", onAdmin)}
           <span className="nav-email" style={{ color: "#8A867E", fontFamily: C.mono, fontSize: 11, display: "flex", alignItems: "center", gap: 8, marginLeft: 4 }}>
@@ -2644,7 +2657,7 @@ export default function GeneratorRaportowABYARD() {
   }
 
   const ksiegowosc = jestKsiegowosc(profil);
-  const nawigacja = { onWplywy: () => setWidok("wplywy"), ksiegowosc };
+  const nawigacja = { onWplywy: () => setWidok("wplywy"), onNarada: () => setWidok("narada"), ksiegowosc };
   const opakuj = (el) => <NawCtx.Provider value={nawigacja}>{el}</NawCtx.Provider>;
   const wylogujIStart = async () => { await wyloguj(); setWidok("form"); };
 
@@ -2655,6 +2668,26 @@ export default function GeneratorRaportowABYARD() {
   if ((ksiegowosc && widok !== "koordynacja-pm") || widok === "wplywy") {
     return opakuj(
       <WidokWplywy
+        profil={profil}
+        jestAdmin={profil?.rola === "admin"}
+        email={profil?.email}
+        pokazToast={pokazToast}
+        onForm={() => setWidok("form")}
+        onArchiwum={otworzArchiwum}
+        onCashflow={() => setWidok("cashflow")}
+        onKoordynacja={() => setWidok("koordynacja-pm")}
+        onAdmin={() => setWidok("admin")}
+        onWyloguj={wylogujIStart}
+      />
+    );
+  }
+
+  // ==========================================================================
+  //  NARADA — notatka z cotygodniowej narady (Admin i PM)
+  // ==========================================================================
+  if (widok === "narada") {
+    return opakuj(
+      <WidokNarada
         profil={profil}
         jestAdmin={profil?.rola === "admin"}
         email={profil?.email}
@@ -5342,7 +5375,7 @@ function raportDlaAI(f) {
 }
 
 // Okno dialogowe asystenta. onZamknij = null blokuje zamykanie (np. w trakcie pracy).
-function ModalAI({ tytul, onZamknij, children, stopka, szer = 760 }) {
+function ModalAI({ tytul, onZamknij, children, stopka, szer = 760, eyebrow = "Asystent AI" }) {
   return (
     <div onClick={onZamknij || undefined}
       style={{ position: "fixed", inset: 0, background: "rgba(15,15,14,0.55)", zIndex: 60, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "6vh 16px", overflowY: "auto" }}>
@@ -5351,7 +5384,7 @@ function ModalAI({ tytul, onZamknij, children, stopka, szer = 760 }) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "16px 20px", borderBottom: `1px solid ${C.linia}` }}>
           <div>
             <div style={{ fontFamily: C.mono, fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", color: C.zoltyDeep }}>
-              <span style={{ color: C.zolty, fontWeight: 700 }}>/</span> Asystent AI
+              <span style={{ color: C.zolty, fontWeight: 700 }}>/</span> {eyebrow}
             </div>
             <div style={{ fontWeight: 700, fontSize: 16, marginTop: 3 }}>{tytul}</div>
           </div>
@@ -7955,6 +7988,942 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   );
 }
 
+/* ===========================================================================
+   NARADA — notatka z cotygodniowej narady Działu Realizacji (zakładka „Narada”).
+   Zastępuje plik „NOTATKA ABYARD PREF.docx” na SharePoint.
+   Dane stałe inwestycji (nazwa, PM, terminy, % zaawansowania, ostatni raport,
+   wpływy) bierzemy z generatora; PM dopisuje datowane wpisy i aktualizuje
+   kontraktowanie / uwagi. Zamknięcie narady zapisuje migawkę notatki (PDF).
+   Schemat bazy: supabase/narada.sql.
+   =========================================================================== */
+
+const NAR_SEGMENTY = ["B2C", "B2B"];
+// [klucz, etykieta, wielowierszowe]
+const NAR_POLA = [
+  ["opis", "Opis", false],
+  ["inwestor", "Inwestor", false],
+  ["kontrakt", "Kontrakt", true],
+  ["kontrakt_mab", "Kontrakt MAB / Abyard", true],
+  ["stan", "Stan", false],
+  ["terminy", "Uwagi do terminów", true],
+  ["kontraktowanie", "Kontraktowanie", true],
+  ["uwagi", "Uwagi", true],
+  ["opiekun", "Opiekun klienta", false],
+];
+const NAR_ODSWIEZANIE_MS = 60000; // tryb narady: dane odświeżane co minutę (PM dopisują w trakcie)
+
+const narTs = (ts) => (ts ? new Date(ts).getTime() : 0);
+const narDzienPL = (ts) => (ts ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Warsaw" }).format(new Date(ts)) : "");
+const narTekst = (html) => (html ? htmlNaTekstAI(html).replace(/\*\*/g, "") : "");
+const narNumer = (n) => (n ? `${n.numer}/${n.rok}` : "");
+const narDniTyg = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
+const narDzienTyg = (iso) => (iso ? narDniTyg[new Date(iso + "T12:00:00Z").getUTCDay()] : "");
+
+// Najbliższa środa od dziś (włącznie) — domyślny termin nowej narady.
+function narNajblizszaSroda(dzis) {
+  const d = new Date(dzis + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + ((3 - d.getUTCDay() + 7) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+// Stan wpływów kontraktu do notatki (kwoty brutto).
+function narWplywy(k, dzis) {
+  if (!k) return null;
+  const ps = wplPodsumowanieKontraktu(k);
+  if (!ps.wartBrutto && !(k.pozycje || []).length) return null;
+  let poTermLiczba = 0, poTermKwota = 0, najblizszy = null;
+  for (const p of k.pozycje || []) {
+    if (wplZaplacona(p)) continue;
+    const b = wplBrutto(p, k) || 0;
+    if (p.termin_platnosci && p.termin_platnosci < dzis) { poTermLiczba++; poTermKwota += b; }
+    else if (p.termin_platnosci && (!najblizszy || p.termin_platnosci < najblizszy.data))
+      najblizszy = { data: p.termin_platnosci, kwota: b, fv: wplJestFv(p) };
+  }
+  return {
+    wartBrutto: ps.wartBrutto, zaplacono: ps.zaplacono, procZaplacono: ps.procZaplacono,
+    poTermLiczba, poTermKwota, najblizszy, rozliczony: !!k.rozliczony,
+  };
+}
+
+// Wpływy jako części zdania: [{ t, alarm }] — alarm = po terminie / brak prognozy (na czerwono).
+function narWplywyCzesci(w) {
+  if (!w) return [];
+  if (w.rozliczony) return [{ t: "kontrakt rozliczony" }];
+  const cz = [{ t: `wpłynęło ${wplZl(w.zaplacono)} z ${wplZl(w.wartBrutto)} zł brutto${w.procZaplacono != null ? ` (${Math.round(w.procZaplacono * 100)}%)` : ""}` }];
+  if (w.poTermLiczba) cz.push({ t: `po terminie: ${w.poTermLiczba} ${odmiana(w.poTermLiczba, ["transza", "transze", "transz"])}, ${wplZl(w.poTermKwota)} zł`, alarm: true });
+  cz.push(w.najblizszy
+    ? { t: `najbliższy wpływ: ${fmtPL(w.najblizszy.data)} – ${wplZl(w.najblizszy.kwota)} zł (${w.najblizszy.fv ? "FV" : "prognoza"})` }
+    : { t: "brak prognozy najbliższego wpływu", alarm: true });
+  return cz;
+}
+const narWplywyTekst = (w) => narWplywyCzesci(w).map((c) => c.t).join(" · ");
+
+// Granica „nowe od ostatniej narady”: chwila zamknięcia ostatniej zamkniętej narady.
+function narGranica(narady) {
+  let g = null;
+  for (const n of narady || []) if (n.zamknieta && n.zamknieto && (!g || n.zamknieto > g)) g = n.zamknieto;
+  return g;
+}
+
+// Składa całą notatkę z danych bazy. Wynik jest też MIGAWKĄ zapisywaną przy
+// zamknięciu narady — PDF i tryb narady pracują wyłącznie na tym obiekcie.
+function narZloz(dane, naglowek, granica, dzis) {
+  const { karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty } = dane;
+  const uzytMap = Object.fromEntries(uzytkownicy.map((u) => [u.id, u]));
+  const kartaMap = Object.fromEntries(karty.map((k) => [k.projekt_id, k]));
+  const pmMap = {};
+  for (const x of przypisania) (pmMap[x.projekt_id] ||= []).push(x.uzytkownik);
+  const wpisyMap = {};
+  for (const w of wpisy) (wpisyMap[w.projekt_id] ||= []).push(w);
+  const kontraktMap = Object.fromEntries((kontrakty || []).filter((k) => k.projekt_id).map((k) => [k.projekt_id, k]));
+  const gr = narTs(granica);
+  const nazwa = (id) => (id && uzytMap[id] ? nazwaOsoby(uzytMap[id]) : "");
+
+  // Ostatnia zmiana zrobiona przez człowieka (import ma autor / zaktualizowal = null).
+  const aktOsoby = {};
+  const notuj = (kto, ts) => { if (kto && narTs(ts) > narTs(aktOsoby[kto])) aktOsoby[kto] = ts; };
+
+  const pozycja = (p) => {
+    const karta = kartaMap[p.id] || null;
+    let akt = null, aktKto = null;
+    const ws = (wpisyMap[p.id] || []).map((w) => {
+      const kto = w.zaktualizowal || w.autor;
+      const ts = w.zaktualizowano || w.utworzono;
+      if (kto && narTs(ts) > narTs(akt)) { akt = ts; aktKto = kto; }
+      notuj(kto, ts);
+      return { id: w.id, data: w.data, tresc: w.tresc, autor: w.autor, autorNazwa: nazwa(w.autor), utworzono: w.utworzono, nowy: narTs(w.utworzono) > gr };
+    });
+    if (karta?.zaktualizowal) {
+      notuj(karta.zaktualizowal, karta.zaktualizowano);
+      if (narTs(karta.zaktualizowano) > narTs(akt)) { akt = karta.zaktualizowano; aktKto = karta.zaktualizowal; }
+    }
+    const r = raporty[p.id];
+    const t = terminy[p.id] || {};
+    const pmIds = pmMap[p.id] || [];
+    return {
+      projekt_id: p.id, nazwa: p.nazwa, wstrzymana: !!p.wstrzymana,
+      pmIds, pmowie: pmIds.map(nazwa).filter(Boolean).sort((a, b) => a.localeCompare(b, "pl")),
+      segment: karta?.segment || null, kolejnosc: karta?.kolejnosc ?? null,
+      karta: Object.fromEntries(NAR_POLA.map(([k]) => [k, karta?.[k] || ""])),
+      maKarte: !!karta,
+      wpisy: ws,
+      start: t.start || null,
+      koniec: p.termin_zakonczenia || t.koniec || null,
+      proc: r ? sredniPostep(r.harmonogram) : null,
+      raport: r ? {
+        numer: r.numer, data: r.data_opracowania || r.okres_do || null,
+        podsumowanie: (r.podsumowanie || "").trim(), opoznienia: narTekst(r.opoznienia),
+        status: statusZRaportu(r).kod,
+      } : null,
+      wplywy: narWplywy(kontraktMap[p.id], dzis),
+      aktualizacja: akt, aktualizacjaKto: nazwa(aktKto),
+      aktualna: narTs(akt) > gr,
+      kartaZmieniona: !!(karta?.zaktualizowal && narTs(karta.zaktualizowano) > gr),
+    };
+  };
+
+  const wszystkie = projekty.map(pozycja);
+  const sortuj = (a, b) => (a.kolejnosc ?? 9999) - (b.kolejnosc ?? 9999) || a.nazwa.localeCompare(b.nazwa, "pl");
+  const segmenty = NAR_SEGMENTY.map((kod) => ({ kod, pozycje: wszystkie.filter((x) => x.segment === kod).sort(sortuj) }));
+  const naNaradzie = segmenty.flatMap((s) => s.pozycje);
+
+  // „Zapisy aktualne na dzień” — każdy PM inwestycji omawianych na naradzie.
+  const pmNarady = new Set(naNaradzie.flatMap((x) => x.pmIds));
+  const osoby = [...pmNarady].filter((id) => uzytMap[id])
+    .map((id) => ({ osoba: nazwa(id), data: aktOsoby[id] || null, aktualne: narTs(aktOsoby[id]) > gr }))
+    .sort((a, b) => a.osoba.localeCompare(b.osoba, "pl"));
+
+  const ktoProwadzi = wszystkie
+    .map((x) => ({ nazwa: x.nazwa, pmowie: x.pmowie, start: x.start, koniec: x.koniec, wstrzymana: x.wstrzymana }))
+    .sort((a, b) => a.nazwa.localeCompare(b.nazwa, "pl"));
+
+  return {
+    wersja: 1,
+    naglowek: {
+      rok: naglowek.rok, numer: naglowek.numer, data: naglowek.data,
+      uczestnicy: naglowek.uczestnicy || "", do_wiadomosci: naglowek.do_wiadomosci || "", akwizycja: naglowek.akwizycja || "",
+    },
+    granica: granica || null,
+    wygenerowano: new Date().toISOString(),
+    segmenty,
+    nieprzydzielone: wszystkie.filter((x) => !NAR_SEGMENTY.includes(x.segment)).sort(sortuj),
+    osoby,
+    ktoProwadzi,
+  };
+}
+
+/* ---------- PDF notatki ---------- */
+
+function narPdfInformacje(x) {
+  const { szary, zoltyDeep, czerwony } = PDF_KOL;
+  const st = [];
+  const linia = (etyk, wart, extra = {}) => {
+    if (!wart) return;
+    st.push({ text: [{ text: `${etyk}: `, bold: true }, { text: String(wart), ...extra }], margin: [0, 0, 0, 2] });
+  };
+  const blok = (etyk, wart) => {
+    if (!wart) return;
+    st.push({ text: `${etyk}:`, bold: true, margin: [0, 4, 0, 1] });
+    String(wart).split("\n").filter((l) => l.trim()).forEach((l) => st.push({ text: l, margin: [0, 0, 0, 1] }));
+  };
+  linia("Opis", x.karta.opis);
+  linia("Inwestor", x.karta.inwestor);
+  linia("Kontrakt", x.karta.kontrakt.replace(/\n/g, "; "));
+  linia("Kontrakt MAB/Abyard", x.karta.kontrakt_mab.replace(/\n/g, "; "));
+  linia("PM", x.pmowie.join(", ") || "—");
+  linia("Stan", x.karta.stan);
+  if (x.wstrzymana) st.push({ text: "INWESTYCJA WSTRZYMANA", font: "Mono", fontSize: 7.5, color: zoltyDeep, margin: [0, 0, 0, 2] });
+
+  // Dane z generatora (raporty / wpływy) — w notatce oznaczone jako automatyczne.
+  const auto = [];
+  auto.push({ text: [{ text: "Terminy (z raportów): ", bold: true }, `rozpoczęcie ${fmtPL(x.start) || "—"}, zakończenie ${fmtPL(x.koniec) || "—"}`] });
+  if (x.raport) {
+    auto.push({ text: [
+      { text: "Zaawansowanie: ", bold: true },
+      `${x.proc == null ? "—" : x.proc + "%"} (raport nr ${x.raport.numer}${x.raport.data ? ` z ${fmtPL(x.raport.data)}` : ""}) · `,
+      { text: x.raport.status === "zagrozenie" ? "zagrożenie terminu" : "termin niezagrożony", color: x.raport.status === "zagrozenie" ? czerwony : PDF_KOL.zielony, bold: true },
+    ] });
+    if (x.raport.podsumowanie) auto.push({ text: [{ text: "Podsumowanie raportu: ", bold: true }, x.raport.podsumowanie] });
+    if (x.raport.opoznienia) auto.push({ text: [{ text: "Opóźnienia (raport): ", bold: true }, x.raport.opoznienia] });
+  } else {
+    auto.push({ text: "Brak raportu z budowy w generatorze.", italics: true, color: szary });
+  }
+  if (x.wplywy) auto.push({ text: [{ text: "Wpływy: ", bold: true }, ...narWplywyCzesci(x.wplywy).flatMap((c, k) => [k > 0 ? " · " : "", c.alarm ? { text: c.t, color: czerwony, bold: true } : c.t])] });
+  st.push({ table: { widths: [2, "*"], body: [[
+    { text: "", fillColor: PDF_KOL.zolty, border: [false, false, false, false] },
+    { stack: auto, fontSize: 8.5, fillColor: "#FFF8EC", margin: [6, 4, 6, 4], border: [false, false, false, false] },
+  ]] }, layout: "noBorders", margin: [0, 4, 0, 4] });
+
+  blok("Uwagi do terminów", x.karta.terminy);
+  if (x.wpisy.length) {
+    st.push({ text: "Zaawansowanie / stan:", bold: true, margin: [0, 4, 0, 1] });
+    for (const w of x.wpisy) {
+      st.push({ text: [w.data ? `${fmtPL(w.data)} – ` : "", w.tresc], bold: w.nowy, margin: [0, 0, 0, 1] });
+    }
+  }
+  blok("Kontraktowanie", x.karta.kontraktowanie);
+  blok("Uwagi", x.karta.uwagi);
+  linia("Opiekun klienta", x.karta.opiekun);
+  return st;
+}
+
+function narDocDefinition(n, { robocza }) {
+  const { ink, zolty, zoltyDeep, szary, szary2, czerwony, zielony, linia } = PDF_KOL;
+  const h = n.naglowek;
+  const content = [];
+  content.push({ columns: [
+    { text: [{ text: "/ ", color: zolty, bold: true }, { text: "ABYARD · NOTATKA Z NARADY", color: zoltyDeep }], font: "Mono", fontSize: 9, characterSpacing: 1.2 },
+    { text: `Kraków, ${fmtPL(h.data)} r.`, alignment: "right", fontSize: 10 },
+  ] });
+  content.push({ text: `Notatka ze spotkania nr ${h.numer}/${h.rok}`, font: "RobotoBlack", fontSize: 20, margin: [0, 10, 0, 2] });
+  if (robocza) content.push({ text: "WERSJA ROBOCZA — narada nie została jeszcze zamknięta", font: "Mono", fontSize: 8, color: czerwony, margin: [0, 0, 0, 4] });
+  content.push({ text: `Wygenerowano z generatora raportów ${wplDataCzas(n.wygenerowano)}${n.granica ? ` · pogrubiono wpisy dodane po poprzedniej naradzie (${wplDataCzas(n.granica)})` : ""}`, fontSize: 7.5, color: szary2, margin: [0, 0, 0, 10] });
+
+  const dwieKol = [];
+  dwieKol.push({ stack: [{ text: "Uczestnicy:", bold: true }, { text: h.uczestnicy || "—", margin: [0, 2, 0, 0] }], width: "*" });
+  dwieKol.push({ stack: [{ text: "Do wiadomości:", bold: true }, { text: (h.do_wiadomosci || "—").split("\n").filter(Boolean).join(", "), margin: [0, 2, 0, 0] }], width: 170 });
+  content.push({ columns: dwieKol, columnGap: 18, fontSize: 9 });
+
+  const sekcja = (tytul) => ({ headlineLevel: 1, stack: overlineStack(tytul), margin: [0, 16, 0, 8] });
+  const thS = (t) => ({ text: t, font: "Mono", fontSize: 7.5, color: "#FFFFFF", fillColor: ink, characterSpacing: 0.6, margin: [3, 3, 3, 3] });
+  const siatka = { hLineColor: () => linia, vLineColor: () => linia, hLineWidth: () => 0.6, vLineWidth: () => 0.6, paddingLeft: () => 5, paddingRight: () => 5, paddingTop: () => 3, paddingBottom: () => 3 };
+
+  if (n.osoby.length) {
+    content.push(sekcja("Zapisy aktualne na dzień"));
+    content.push({ table: { headerRows: 1, widths: [22, "*", 110], body: [
+      [thS("LP"), thS("IMIĘ I NAZWISKO"), thS("AKTUALIZACJA")],
+      ...n.osoby.map((o, i) => [
+        { text: String(i + 1), alignment: "center" }, o.osoba,
+        { text: o.data ? fmtPL(narDzienPL(o.data)) : "brak wpisów", color: o.aktualne ? ink : czerwony },
+      ]),
+    ] }, layout: siatka, fontSize: 9 });
+  }
+
+  for (const s of n.segmenty) {
+    if (!s.pozycje.length) continue;
+    content.push(sekcja(`Inwestycje ${s.kod}`));
+    content.push({ table: { headerRows: 1, widths: [22, 108, "*"], body: [
+      [thS("LP"), thS("NAZWA PROJEKTU"), thS("INFORMACJE")],
+      ...s.pozycje.map((x, i) => [
+        { text: String(i + 1), alignment: "center", bold: true },
+        { stack: [
+          { text: x.nazwa, bold: true },
+          ...(x.karta.inwestor ? [{ text: x.karta.inwestor, fontSize: 8, color: szary, margin: [0, 2, 0, 0] }] : []),
+          { text: x.aktualna ? `aktualizacja ${fmtPL(narDzienPL(x.aktualizacja))}` : "bez aktualizacji od poprzedniej narady", font: "Mono", fontSize: 6.5, color: x.aktualna ? zielony : czerwony, margin: [0, 4, 0, 0] },
+        ] },
+        { stack: narPdfInformacje(x), fontSize: 8.5 },
+      ]),
+    ] }, layout: siatka });
+  }
+
+  content.push(sekcja("Akwizycja"));
+  content.push({ text: h.akwizycja || "—", fontSize: 9 });
+
+  content.push(sekcja("Kto prowadzi"));
+  content.push({ table: { headerRows: 1, widths: ["*", 150, 62, 62], body: [
+    [thS("INWESTYCJA"), thS("KTO PROWADZI"), thS("ROZPOCZĘCIE"), thS("ZAKOŃCZENIE")],
+    ...n.ktoProwadzi.map((k) => [
+      { text: k.nazwa + (k.wstrzymana ? " (wstrzymana)" : "") },
+      { text: k.pmowie.join("\n") || "—", color: k.pmowie.length ? ink : czerwony },
+      { text: fmtPL(k.start) || "—", alignment: "center" },
+      { text: fmtPL(k.koniec) || "—", alignment: "center" },
+    ]),
+  ] }, layout: siatka, fontSize: 8.5 });
+
+  const marginesGora = 40;
+  return {
+    pageSize: "A4",
+    pageMargins: [40, marginesGora, 40, 44],
+    defaultStyle: { font: "Roboto", fontSize: 9.5, color: ink, lineHeight: 1.2 },
+    content,
+    pageBreakBefore: (cur) => {
+      if (cur.headlineLevel !== 1 || !cur.startPosition) return false;
+      return (marginesGora + cur.startPosition.pageInnerHeight) - cur.startPosition.top < 90;
+    },
+    footer: (cur, total) => ({ text: `NOTATKA NR ${h.numer}/${h.rok} · ${cur} / ${total}`, alignment: "center", font: "Mono", fontSize: 7, color: szary2, margin: [0, 14, 0, 0] }),
+  };
+}
+
+async function narPobierzPdf(notatka, { robocza }) {
+  const pdfMake = await zaladujPdfmake();
+  const h = notatka.naglowek;
+  pdfMake.createPdf(narDocDefinition(notatka, { robocza })).download(`Notatka_z_narady_${h.numer}_${h.rok}${robocza ? "_robocza" : ""}.pdf`);
+}
+
+/* ---------- Komponenty ---------- */
+
+// Wiersz „Z generatora”: zaawansowanie, terminy, raport, wpływy.
+function NarAuto({ x, duzy }) {
+  const fs = duzy ? 15 : 12.5;
+  const et = { fontFamily: C.mono, fontSize: duzy ? 10.5 : 9, letterSpacing: "0.1em", textTransform: "uppercase", color: C.szary };
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: duzy ? "14px 30px" : "10px 22px", alignItems: "flex-start", fontSize: fs }}>
+      <div><div style={et}>Zaawansowanie</div>
+        <div style={{ marginTop: 5 }}><PasekPostepu proc={x.proc} etykieta={x.raport ? `raport nr ${x.raport.numer}` : "brak raportu"} szer={duzy ? 190 : 140} /></div></div>
+      <div><div style={et}>Rozpoczęcie</div><div style={{ fontWeight: 700, marginTop: 3 }}>{fmtPL(x.start) || "—"}</div></div>
+      <div><div style={et}>Zakończenie</div><div style={{ fontWeight: 700, marginTop: 3 }}>{fmtPL(x.koniec) || "—"}</div></div>
+      {x.raport && (
+        <div><div style={et}>Ostatni raport</div>
+          <div style={{ marginTop: 3, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span>{x.raport.data ? fmtPL(x.raport.data) : "—"}</span>
+            <Chip wariant={x.raport.status === "zagrozenie" ? "warn" : "ok"}>{x.raport.status === "zagrozenie" ? "zagrożenie terminu" : "termin niezagrożony"}</Chip>
+          </div></div>
+      )}
+      {x.wplywy && (
+        <div style={{ flexBasis: "100%" }}><div style={et}>Wpływy od kontrahenta (brutto)</div>
+          <div style={{ marginTop: 3 }}>{narWplywyCzesci(x.wplywy).map((c, k) => (
+            <React.Fragment key={k}>{k > 0 && " · "}<span style={c.alarm ? { color: C.czerwony, fontWeight: 700 } : undefined}>{c.t}</span></React.Fragment>
+          ))}</div></div>
+      )}
+    </div>
+  );
+}
+
+function NarWpis({ w, duzy, mozeZmienic, onZmien, onUsun }) {
+  const [edycja, setEdycja] = React.useState(null);
+  if (edycja) {
+    return (
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start", padding: "6px 0" }}>
+        <input type="date" value={edycja.data || ""} onChange={(e) => setEdycja({ ...edycja, data: e.target.value })} style={{ ...inp, width: 150, padding: "6px 8px", fontSize: 13 }} />
+        <textarea value={edycja.tresc} onChange={(e) => setEdycja({ ...edycja, tresc: e.target.value })} style={{ ...inp, flex: 1, minWidth: 220, minHeight: 60, fontSize: 13 }} />
+        <div style={{ display: "flex", gap: 6 }}>
+          <button style={{ ...miniBtn, background: C.zolty, borderColor: C.zolty, fontWeight: 700 }} disabled={!edycja.tresc.trim()}
+            onClick={async () => { if (await onZmien(w, edycja)) setEdycja(null); }}>Zapisz</button>
+          <button style={miniBtn} onClick={() => setEdycja(null)}>Anuluj</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: "flex", gap: 10, alignItems: "baseline", padding: duzy ? "5px 0 5px 12px" : "3px 0 3px 10px", borderLeft: `3px solid ${w.nowy ? C.zolty : "transparent"}`, background: w.nowy ? "#FFFBF0" : "transparent" }}>
+      <div style={{ flex: 1, fontSize: duzy ? 17 : 13.5, lineHeight: 1.45, fontWeight: w.nowy ? 700 : 400, whiteSpace: "pre-wrap" }}>
+        {w.data && <span style={{ fontFamily: C.mono, fontSize: duzy ? 14 : 11.5, color: C.zoltyDeep, marginRight: 8, fontWeight: 700 }}>{fmtPL(w.data)}</span>}
+        {w.tresc}
+        {w.nowy && w.autorNazwa && !duzy && <span style={{ fontFamily: C.mono, fontSize: 10, color: C.szary2, fontWeight: 400, marginLeft: 8 }}>· {w.autorNazwa}</span>}
+      </div>
+      {mozeZmienic && !duzy && (
+        <span style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+          <button title="Popraw wpis" style={{ ...miniBtn, padding: "2px 8px" }} onClick={() => setEdycja({ data: w.data || "", tresc: w.tresc })}>✎</button>
+          <button title="Usuń wpis" style={{ ...miniBtn, padding: "2px 8px", color: C.czerwony }} onClick={() => onUsun(w)}>✕</button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Lista wpisów: nowe zawsze widoczne, starsze zwinięte do `pokazStarsze` ostatnich.
+function NarWpisy({ wpisy, duzy, pokazStarsze = 4, mozeZmienicWpis, onZmien, onUsun }) {
+  const [wszystkie, setWszystkie] = React.useState(false);
+  const stare = wpisy.filter((w) => !w.nowy);
+  const ukryte = wszystkie ? 0 : Math.max(0, stare.length - pokazStarsze);
+  const idUkrytych = new Set(stare.slice(0, ukryte).map((w) => w.id));
+  const widoczne = wpisy.filter((w) => !idUkrytych.has(w.id));
+  if (!wpisy.length) return <div style={{ color: C.szary, fontStyle: "italic", fontSize: duzy ? 16 : 13 }}>Brak wpisów.</div>;
+  return (
+    <div>
+      {(ukryte > 0 || (wszystkie && stare.length > pokazStarsze)) && (
+        <button onClick={() => setWszystkie((v) => !v)} style={{ ...miniBtn, marginBottom: 6, fontSize: duzy ? 13 : 11.5 }}>
+          {wszystkie ? "Zwiń starsze wpisy" : `Pokaż wcześniejsze wpisy (${ukryte})`}
+        </button>
+      )}
+      {widoczne.map((w) => (
+        <NarWpis key={w.id} w={w} duzy={duzy} mozeZmienic={mozeZmienicWpis && mozeZmienicWpis(w)} onZmien={onZmien} onUsun={onUsun} />
+      ))}
+    </div>
+  );
+}
+
+function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, onZapiszKarte, onDodajWpis, onZmienWpis, onUsunWpis, onHistoria }) {
+  const [edycja, setEdycja] = React.useState(null);
+  const [nowy, setNowy] = React.useState({ data: dzisPL(), tresc: "" });
+  const [zapis, setZapis] = React.useState(false);
+  const mozeZmienicWpis = (w) => jestAdmin || (w.autor === mojeId && w.nowy);
+
+  async function zapiszKarte() {
+    setZapis(true);
+    try { if (await onZapiszKarte(x, edycja)) setEdycja(null); } finally { setZapis(false); }
+  }
+  async function dodaj() {
+    if (!nowy.tresc.trim()) return;
+    setZapis(true);
+    try { if (await onDodajWpis(x, nowy)) setNowy({ data: dzisPL(), tresc: "" }); } finally { setZapis(false); }
+  }
+
+  const pola = NAR_POLA.filter(([k]) => k !== "opiekun");
+  return (
+    <section id={`nar-${x.projekt_id}`} style={{ ...card, padding: 0, overflow: "hidden" }}>
+      <div style={{ background: C.grafit, color: C.bialy, padding: "10px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span style={{ fontWeight: 700, fontSize: 15 }}>
+          {lp != null && <span style={{ color: C.zolty, fontFamily: C.mono, marginRight: 8 }}>{lp}.</span>}
+          {x.nazwa}
+          {x.wstrzymana && <span style={odznakaWstrzymana}>WSTRZYMANA</span>}
+          {x.segment === "POMIN" && <span style={{ ...odznakaWstrzymana, color: C.szary, background: C.jasny }}>POMIJANA NA NARADZIE</span>}
+        </span>
+        <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12.5, color: "#CFCCC5" }}>{x.pmowie.join(", ") || <span style={{ color: "#E8A79F" }}>brak PM</span>}</span>
+          <Chip wariant={x.aktualna ? "ok" : "warn"} title={x.aktualizacja ? `Ostatnia zmiana: ${wplDataCzas(x.aktualizacja)} · ${x.aktualizacjaKto}` : "Brak zmian wprowadzonych w generatorze"}>
+            {x.aktualna ? `aktualne · ${fmtPL(narDzienPL(x.aktualizacja))}` : "bez aktualizacji"}
+          </Chip>
+        </span>
+      </div>
+
+      <div style={{ padding: "12px 16px", background: C.zoltyJasny, borderBottom: `1px solid ${C.linia}` }}>
+        <NarAuto x={x} />
+      </div>
+
+      <div className="nar-siatka" style={{ display: "grid", gridTemplateColumns: "minmax(0, 5fr) minmax(0, 6fr)", gap: 0 }}>
+        <div style={{ padding: "14px 16px", borderRight: `1px solid ${C.linia}` }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <TytulSekcji>Karta inwestycji</TytulSekcji>
+            {mozeEdytowac && !edycja && <button style={miniBtn} onClick={() => setEdycja({ ...x.karta, segment: x.segment || "", kolejnosc: x.kolejnosc ?? "" })}>✎ Edytuj</button>}
+          </div>
+          {edycja ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {jestAdmin && (
+                <div style={{ display: "flex", gap: 10 }}>
+                  <label style={{ flex: 1 }}><span style={lbl}>Segment na naradzie</span>
+                    <select value={edycja.segment} onChange={(e) => setEdycja({ ...edycja, segment: e.target.value })} style={inp}>
+                      <option value="">— nieprzydzielona —</option>
+                      <option value="B2C">B2C</option>
+                      <option value="B2B">B2B</option>
+                      <option value="POMIN">Pomiń na naradzie</option>
+                    </select></label>
+                  <label style={{ width: 110 }}><span style={lbl}>Kolejność</span>
+                    <input type="number" value={edycja.kolejnosc} onChange={(e) => setEdycja({ ...edycja, kolejnosc: e.target.value })} style={inp} /></label>
+                </div>
+              )}
+              {NAR_POLA.map(([k, et, wiele]) => (
+                <label key={k}><span style={lbl}>{et}</span>
+                  {wiele
+                    ? <textarea value={edycja[k]} onChange={(e) => setEdycja({ ...edycja, [k]: e.target.value })} style={{ ...ta, minHeight: k === "kontraktowanie" || k === "uwagi" ? 110 : 60, fontSize: 13 }} />
+                    : <input value={edycja[k]} onChange={(e) => setEdycja({ ...edycja, [k]: e.target.value })} style={{ ...inp, fontSize: 13 }} />}
+                </label>
+              ))}
+              <div style={{ display: "flex", gap: 8 }}>
+                <button style={btnPrimary} disabled={zapis} onClick={zapiszKarte}>Zapisz kartę</button>
+                <button style={btnGhost} onClick={() => setEdycja(null)}>Anuluj</button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 7, fontSize: 13.5 }}>
+              {pola.map(([k, et]) => x.karta[k] ? (
+                <div key={k}>
+                  <div style={{ ...lbl, marginBottom: 2 }}>{et}</div>
+                  <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.45 }}>{x.karta[k]}</div>
+                </div>
+              ) : null)}
+              {x.karta.opiekun && <div style={{ fontSize: 12.5, color: C.szary }}>Opiekun klienta: <strong style={{ color: C.czarny }}>{x.karta.opiekun}</strong></div>}
+              {!pola.some(([k]) => x.karta[k]) && <div style={{ color: C.szary, fontStyle: "italic" }}>Karta nieuzupełniona{mozeEdytowac ? " — kliknij „Edytuj”." : "."}</div>}
+            </div>
+          )}
+        </div>
+
+        <div style={{ padding: "14px 16px" }}>
+          <TytulSekcji>Zaawansowanie / stan</TytulSekcji>
+          <NarWpisy wpisy={x.wpisy} mozeZmienicWpis={mozeZmienicWpis}
+            onZmien={(w, pola) => onZmienWpis(x, w, pola)} onUsun={(w) => onUsunWpis(x, w)} />
+          {mozeEdytowac && (
+            <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start", paddingTop: 10, borderTop: `1px dashed ${C.linia}` }}>
+              <input type="date" value={nowy.data} onChange={(e) => setNowy({ ...nowy, data: e.target.value })} style={{ ...inp, width: 150, fontSize: 13 }} aria-label="Data wpisu" />
+              <textarea value={nowy.tresc} placeholder="Nowy wpis: co się wydarzyło / co planujemy (np. „zamontowano ściany parteru”)"
+                onChange={(e) => setNowy({ ...nowy, tresc: e.target.value })}
+                onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) dodaj(); }}
+                style={{ ...inp, flex: 1, minWidth: 200, minHeight: 58, fontSize: 13, resize: "vertical" }} />
+              <button style={{ ...btnPrimary, padding: "9px 16px" }} disabled={zapis || !nowy.tresc.trim()} onClick={dodaj}>+ Dodaj wpis</button>
+            </div>
+          )}
+          {x.raport && (x.raport.podsumowanie || x.raport.opoznienia) && (
+            <details style={{ marginTop: 12, fontSize: 13 }}>
+              <summary style={{ cursor: "pointer", color: C.szary, fontFamily: C.mono, fontSize: 10.5, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                Z raportu nr {x.raport.numer}{x.raport.data ? ` (${fmtPL(x.raport.data)})` : ""}
+              </summary>
+              {x.raport.podsumowanie && <p style={{ margin: "8px 0 4px", lineHeight: 1.45 }}><strong>Podsumowanie:</strong> {x.raport.podsumowanie}</p>}
+              {x.raport.opoznienia && <p style={{ margin: "4px 0", lineHeight: 1.45, whiteSpace: "pre-wrap" }}><strong>Opóźnienia:</strong> {x.raport.opoznienia}</p>}
+            </details>
+          )}
+        </div>
+      </div>
+
+      <div style={{ padding: "8px 16px", borderTop: `1px solid ${C.linia}`, display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: 11.5, color: C.szary, fontFamily: C.mono }}>
+        <span>{x.aktualizacja ? `Ostatnia zmiana: ${wplDataCzas(x.aktualizacja)} · ${x.aktualizacjaKto || "—"}` : "Brak zmian w generatorze (dane z importu notatki)"}</span>
+        <button style={{ ...miniBtn, fontSize: 11 }} onClick={() => onHistoria(x)}>Historia zmian</button>
+      </div>
+    </section>
+  );
+}
+
+// Historia zmian karty i wpisów inwestycji (audyt z narada_historia).
+function NarHistoria({ x, wiersze, uzytMap, onZamknij }) {
+  const etykiety = Object.fromEntries(NAR_POLA.map(([k, e]) => [k, e]));
+  const opis = (h) => {
+    if (h.tabela === "narada_wpisy") {
+      const w = h.nowe || h.stare || {};
+      const akc = { INSERT: "Dodano wpis", UPDATE: "Zmieniono wpis", DELETE: "Usunięto wpis" }[h.operacja];
+      const zmiana = h.operacja === "UPDATE" && h.stare?.tresc !== h.nowe?.tresc ? ` (było: „${h.stare?.tresc}”)` : "";
+      return `${akc}: ${w.data ? fmtPL(w.data) + " – " : ""}${w.tresc || ""}${zmiana}`;
+    }
+    if (h.operacja === "INSERT") return "Założono kartę inwestycji";
+    if (h.operacja === "DELETE") return "Usunięto kartę inwestycji";
+    const zm = Object.keys(etykiety).concat(["segment", "kolejnosc"])
+      .filter((k) => (h.stare?.[k] ?? "") !== (h.nowe?.[k] ?? ""))
+      .map((k) => `${etykiety[k] || k}: „${h.stare?.[k] ?? ""}” → „${h.nowe?.[k] ?? ""}”`);
+    return zm.length ? `Zmieniono kartę — ${zm.join("; ")}` : "Zapisano kartę bez zmian treści";
+  };
+  return (
+    <ModalAI eyebrow="Narada" tytul={`Historia zmian — ${x.nazwa}`} onZamknij={onZamknij} szer={820}>
+      {wiersze == null ? <div style={{ color: C.szary }}>Wczytywanie…</div>
+        : wiersze.length === 0 ? <div style={{ color: C.szary, fontStyle: "italic" }}>Brak zmian.</div>
+        : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: "60vh", overflowY: "auto" }}>
+            {wiersze.map((h) => (
+              <div key={h.id} style={{ fontSize: 13, borderBottom: `1px solid ${C.jasny}`, paddingBottom: 6 }}>
+                <div style={{ fontFamily: C.mono, fontSize: 10.5, color: C.szary }}>{wplDataCzas(h.kiedy)} · {h.kto ? nazwaOsoby(uzytMap[h.kto]) || "?" : "import / SQL"}</div>
+                <div style={{ whiteSpace: "pre-wrap", marginTop: 2 }}>{opis(h)}</div>
+              </div>
+            ))}
+          </div>
+        )}
+    </ModalAI>
+  );
+}
+
+// Tryb narady: pełny ekran do wyświetlania na spotkaniu, jedna inwestycja na slajd.
+function TrybNarady({ notatka, onZamknij, onOdswiez }) {
+  const slajdy = React.useMemo(() => {
+    const s = [{ typ: "start" }];
+    notatka.segmenty.forEach((seg) => seg.pozycje.forEach((x, i) => s.push({ typ: "inw", x, seg: seg.kod, lp: i + 1, ile: seg.pozycje.length })));
+    s.push({ typ: "koniec" });
+    return s;
+  }, [notatka]);
+  const [i, setI] = React.useState(0);
+  const idx = Math.min(i, slajdy.length - 1);
+  const s = slajdy[idx];
+  React.useEffect(() => {
+    const kl = (e) => {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target?.tagName)) return;
+      if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); setI((v) => Math.min(v + 1, slajdy.length - 1)); }
+      if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); setI((v) => Math.max(v - 1, 0)); }
+      if (e.key === "Escape") onZamknij();
+    };
+    window.addEventListener("keydown", kl);
+    return () => window.removeEventListener("keydown", kl);
+  }, [slajdy.length, onZamknij]);
+  React.useEffect(() => {
+    if (!onOdswiez) return undefined;
+    const t = setInterval(onOdswiez, NAR_ODSWIEZANIE_MS);
+    return () => clearInterval(t);
+  }, [onOdswiez]);
+  const h = notatka.naglowek;
+  const etyk = { fontFamily: C.mono, fontSize: 12, letterSpacing: "0.14em", textTransform: "uppercase", color: C.zoltyDeep, marginBottom: 8 };
+  const btnN = { background: "transparent", color: C.bialy, border: "1px solid rgba(255,255,255,0.25)", borderRadius: 6, padding: "8px 14px", fontSize: 15, cursor: "pointer", fontFamily: "inherit" };
+  const tytulSlajdu = (sl) => (sl.typ === "start" ? "Otwarcie" : sl.typ === "koniec" ? "Akwizycja i Kto prowadzi" : `${sl.seg} ${sl.lp}. ${sl.x.nazwa}`);
+
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 80, background: C.czarny, display: "flex", flexDirection: "column", fontFamily: "'Segoe UI', system-ui, sans-serif" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 22px", color: C.bialy, flexWrap: "wrap" }}>
+        <span style={{ fontFamily: C.mono, fontSize: 13, letterSpacing: "0.14em", textTransform: "uppercase" }}>
+          <span style={{ color: C.zolty, fontWeight: 700 }}>/</span> Narada {h.numer}/{h.rok} · {fmtPL(h.data)}
+        </span>
+        <select value={idx} onChange={(e) => setI(Number(e.target.value))}
+          style={{ marginLeft: "auto", background: C.grafit, color: C.bialy, border: "1px solid rgba(255,255,255,0.2)", borderRadius: 6, padding: "7px 10px", fontSize: 13, maxWidth: 340 }}>
+          {slajdy.map((sl, k) => <option key={k} value={k}>{k + 1}. {tytulSlajdu(sl)}</option>)}
+        </select>
+        <span style={{ fontFamily: C.mono, color: "#8A867E", fontSize: 12 }}>{idx + 1} / {slajdy.length}</span>
+        <button style={btnN} onClick={() => setI(Math.max(idx - 1, 0))} disabled={idx === 0} aria-label="Poprzednia">◀</button>
+        <button style={btnN} onClick={() => setI(Math.min(idx + 1, slajdy.length - 1))} disabled={idx === slajdy.length - 1} aria-label="Następna">▶</button>
+        <button style={btnN} onClick={onZamknij} aria-label="Zamknij tryb narady">✕</button>
+      </div>
+      <div style={{ flex: 1, overflowY: "auto", padding: "0 22px 22px" }}>
+        <div style={{ background: C.bialy, borderRadius: 10, minHeight: "100%", padding: "28px 34px", color: C.czarny }}>
+          {s.typ === "start" && (
+            <div>
+              <div style={etyk}><span style={{ color: C.zolty }}>/ </span>Notatka ze spotkania</div>
+              <h1 style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: 46, margin: "0 0 6px" }}>Narada nr <span style={{ color: C.zolty }}>{h.numer}/{h.rok}</span></h1>
+              <div style={{ fontSize: 20, color: C.szary, marginBottom: 26 }}>{narDzienTyg(h.data)}, {fmtPL(h.data)}</div>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 34 }} className="nar-siatka">
+                <div>
+                  <div style={etyk}>Uczestnicy</div>
+                  <div style={{ fontSize: 18, lineHeight: 1.5 }}>{h.uczestnicy || "—"}</div>
+                  <div style={{ ...etyk, marginTop: 22 }}>Porządek</div>
+                  {notatka.segmenty.map((seg) => (
+                    <div key={seg.kod} style={{ fontSize: 17, marginBottom: 4 }}><strong>{seg.kod}</strong> — {seg.pozycje.length} {odmiana(seg.pozycje.length, ["inwestycja", "inwestycje", "inwestycji"])}</div>
+                  ))}
+                </div>
+                <div>
+                  <div style={etyk}>Zapisy aktualne na dzień</div>
+                  <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 17 }}>
+                    <tbody>
+                      {notatka.osoby.map((o) => (
+                        <tr key={o.osoba} style={{ borderBottom: `1px solid ${C.linia}` }}>
+                          <td style={{ padding: "7px 4px" }}>{o.osoba}</td>
+                          <td style={{ padding: "7px 4px", textAlign: "right", fontWeight: 700, color: o.aktualne ? C.zielony : C.czerwony }}>{o.data ? fmtPL(narDzienPL(o.data)) : "brak wpisów"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+          {s.typ === "inw" && (
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap", marginBottom: 14 }}>
+                <div>
+                  <div style={etyk}><span style={{ color: C.zolty }}>/ </span>{s.seg} · {s.lp} z {s.ile}</div>
+                  <h1 style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: 40, margin: 0 }}>
+                    {s.x.nazwa}{s.x.wstrzymana && <span style={{ ...odznakaWstrzymana, fontSize: 14 }}>WSTRZYMANA</span>}
+                  </h1>
+                  <div style={{ fontSize: 18, color: C.szary, marginTop: 4 }}>{[s.x.karta.inwestor, s.x.karta.opis].filter(Boolean).join(" · ")}</div>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ fontSize: 19, fontWeight: 700 }}>{s.x.pmowie.join(", ") || "brak PM"}</div>
+                  <div style={{ marginTop: 6 }}><Chip wariant={s.x.aktualna ? "ok" : "warn"}>{s.x.aktualna ? `aktualizacja ${fmtPL(narDzienPL(s.x.aktualizacja))}` : "bez aktualizacji od ostatniej narady"}</Chip></div>
+                </div>
+              </div>
+              <div style={{ background: C.zoltyJasny, borderRadius: 8, padding: "14px 18px", marginBottom: 18 }}><NarAuto x={s.x} duzy /></div>
+              <div className="nar-siatka" style={{ display: "grid", gridTemplateColumns: "minmax(0, 7fr) minmax(0, 4fr)", gap: 30 }}>
+                <div>
+                  <div style={etyk}>Zaawansowanie / stan</div>
+                  <NarWpisy key={s.x.projekt_id} wpisy={s.x.wpisy} duzy pokazStarsze={3} />
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 16, fontSize: 16, lineHeight: 1.45 }}>
+                  {[["stan", "Stan"], ["kontrakt", "Kontrakt"], ["kontrakt_mab", "Kontrakt MAB / Abyard"], ["terminy", "Uwagi do terminów"], ["kontraktowanie", "Kontraktowanie"], ["uwagi", "Uwagi"]].map(([k, et]) => s.x.karta[k] ? (
+                    <div key={k}><div style={{ ...etyk, marginBottom: 4, fontSize: 11 }}>{et}{k === "kontraktowanie" && s.x.kartaZmieniona ? " · zmienione" : ""}</div><div style={{ whiteSpace: "pre-wrap" }}>{s.x.karta[k]}</div></div>
+                  ) : null)}
+                  {s.x.raport?.opoznienia && (
+                    <div style={{ background: "#FFF8EC", borderLeft: `3px solid ${C.zolty}`, padding: "8px 12px" }}>
+                      <div style={{ ...etyk, marginBottom: 4, fontSize: 11 }}>Opóźnienia (raport nr {s.x.raport.numer})</div>
+                      <div style={{ whiteSpace: "pre-wrap", fontSize: 14.5 }}>{s.x.raport.opoznienia}</div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+          {s.typ === "koniec" && (
+            <div>
+              <div style={etyk}><span style={{ color: C.zolty }}>/ </span>Akwizycja</div>
+              <div style={{ fontSize: 19, lineHeight: 1.5, whiteSpace: "pre-wrap", marginBottom: 28 }}>{h.akwizycja || "—"}</div>
+              <div style={etyk}><span style={{ color: C.zolty }}>/ </span>Kto prowadzi</div>
+              <table style={{ borderCollapse: "collapse", width: "100%", fontSize: 15 }}>
+                <thead><tr>{["Inwestycja", "Kto prowadzi", "Rozpoczęcie", "Zakończenie"].map((t) => <th key={t} style={{ ...thAdm, fontSize: 11 }}>{t}</th>)}</tr></thead>
+                <tbody>
+                  {notatka.ktoProwadzi.map((k) => (
+                    <tr key={k.nazwa} style={{ borderBottom: `1px solid ${C.linia}`, opacity: k.wstrzymana ? 0.6 : 1 }}>
+                      <td style={{ padding: "6px 12px" }}>{k.nazwa}{k.wstrzymana && <span style={odznakaWstrzymana}>WSTRZYMANA</span>}</td>
+                      <td style={{ padding: "6px 12px", color: k.pmowie.length ? C.czarny : C.czerwony }}>{k.pmowie.join(", ") || "brak"}</td>
+                      <td style={{ padding: "6px 12px", fontFamily: C.mono }}>{fmtPL(k.start) || "—"}</td>
+                      <td style={{ padding: "6px 12px", fontFamily: C.mono }}>{fmtPL(k.koniec) || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow, onKoordynacja, onAdmin, onWyloguj, pokazToast }) {
+  const [dane, setDane] = React.useState(null);
+  const [ladowanie, setLadowanie] = React.useState(true);
+  const [blad, setBlad] = React.useState("");
+  const [filtr, setFiltr] = React.useState({ szukaj: "", moje: false, bezAkt: false });
+  const [prezentacja, setPrezentacja] = React.useState(false);
+  const [historia, setHistoria] = React.useState(null); // { x, wiersze }
+  const [nagl, setNagl] = React.useState(null);         // edycja nagłówka (admin)
+  const [pracuje, setPracuje] = React.useState(false);
+  const dzis = dzisPL();
+
+  const wczytaj = React.useCallback(async ({ cicho } = {}) => {
+    if (!cicho) setLadowanie(true);
+    try { setDane(await daneNarady()); setBlad(""); }
+    catch (e) {
+      console.error(e);
+      if (!cicho) setBlad(/narad/i.test(String(e?.message)) ? "Moduł Narada nie jest jeszcze zainstalowany w bazie (supabase/narada.sql)." : "Nie udało się wczytać danych narady.");
+    } finally { if (!cicho) setLadowanie(false); }
+  }, []);
+  React.useEffect(() => { wczytaj(); }, [wczytaj]);
+  const odswiezCicho = React.useCallback(() => wczytaj({ cicho: true }), [wczytaj]);
+
+  const narady = dane?.narady || [];
+  const otwarta = narady.find((n) => !n.zamknieta) || null;
+  const granica = narGranica(narady);
+  const ostatnia = narady.find((n) => n.zamknieta) || null; // lista posortowana malejąco
+  const nastepna = React.useMemo(() => {
+    const data = narNajblizszaSroda(dzis);
+    const rok = Number(data.slice(0, 4));
+    const numer = Math.max(0, ...narady.filter((n) => n.rok === rok).map((n) => n.numer)) + 1;
+    return { rok, numer, data, uczestnicy: ostatnia?.uczestnicy || "", do_wiadomosci: ostatnia?.do_wiadomosci || "", akwizycja: "" };
+  }, [narady, ostatnia, dzis]);
+  const naglowek = otwarta || nastepna;
+
+  const notatka = React.useMemo(() => (dane ? narZloz(dane, naglowek, granica, dzis) : null), [dane, naglowek, granica, dzis]);
+  const uzytMap = React.useMemo(() => Object.fromEntries((dane?.uzytkownicy || []).map((u) => [u.id, u])), [dane]);
+  const mozeEdytowac = (x) => jestAdmin || x.pmIds.includes(profil?.id);
+
+  const pasuje = (x) => {
+    const q = filtr.szukaj.trim().toLowerCase();
+    if (filtr.moje && !x.pmIds.includes(profil?.id)) return false;
+    if (filtr.bezAkt && x.aktualna) return false;
+    if (q && ![x.nazwa, x.karta.inwestor, x.karta.opis, ...x.pmowie].join(" ").toLowerCase().includes(q)) return false;
+    return true;
+  };
+
+  const bladZapisu = (e) => {
+    console.error(e);
+    const m = String(e?.message || e);
+    pokazToast(/uprawnie|row-level|42501|administrator/i.test(m) ? (m.length < 120 ? m : "Brak uprawnień do tej zmiany") : "Błąd zapisu: " + m);
+  };
+  const akcja = async (fn, komunikat) => {
+    try { await fn(); if (komunikat) pokazToast(komunikat); await wczytaj({ cicho: true }); return true; }
+    catch (e) { bladZapisu(e); return false; }
+  };
+
+  const onZapiszKarte = (x, pola) => akcja(() => zapiszKarteNarady(x.projekt_id, pola, { admin: jestAdmin }), "Zapisano kartę");
+  const onDodajWpis = (x, w) => akcja(() => dodajWpisNarady({ projekt_id: x.projekt_id, data: w.data, tresc: w.tresc.trim() }), "Dodano wpis");
+  const onZmienWpis = (x, w, pola) => akcja(() => zmienWpisNarady(w.id, { data: pola.data, tresc: pola.tresc.trim() }), "Poprawiono wpis");
+  const onUsunWpis = (x, w) => {
+    if (!window.confirm(`Usunąć wpis?\n\n${w.data ? fmtPL(w.data) + " – " : ""}${w.tresc}`)) return Promise.resolve(false);
+    return akcja(() => usunWpisNarady(w.id), "Usunięto wpis");
+  };
+  async function onHistoria(x) {
+    setHistoria({ x, wiersze: null });
+    try { setHistoria({ x, wiersze: await historiaNarady(x.projekt_id) }); }
+    catch (e) { console.error(e); setHistoria(null); pokazToast("Nie udało się wczytać historii"); }
+  }
+
+  async function rozpocznij() {
+    setPracuje(true);
+    const { rok, numer, data, uczestnicy, do_wiadomosci } = nastepna;
+    await akcja(() => zalozNarade({ rok, numer, data, uczestnicy, do_wiadomosci }), `Rozpoczęto naradę nr ${numer}/${rok}`);
+    setPracuje(false);
+  }
+  async function zapiszNaglowek() {
+    setPracuje(true);
+    if (await akcja(() => zapiszNarade(otwarta.id, nagl), "Zapisano nagłówek narady")) setNagl(null);
+    setPracuje(false);
+  }
+  async function zamknij() {
+    const bez = notatka.segmenty.flatMap((s) => s.pozycje).filter((x) => !x.aktualna).length;
+    if (!window.confirm(`Zamknąć naradę nr ${narNumer(otwarta)} i zapisać notatkę?${bez ? `\n\nUwaga: ${bez} ${odmiana(bez, ["inwestycja nie ma", "inwestycje nie mają", "inwestycji nie ma"])} aktualizacji od poprzedniej narady.` : ""}\n\nPo zamknięciu PM nie poprawiają już swoich wpisów z tej narady, a nowe wpisy trafią do kolejnej.`)) return;
+    setPracuje(true);
+    const zrzut = narZloz(dane, nagl ? { ...otwarta, ...nagl } : otwarta, granica, dzis);
+    if (await akcja(() => zamknijNarade(otwarta.id, zrzut), `Zamknięto naradę nr ${narNumer(otwarta)}`)) {
+      setNagl(null);
+      try { await narPobierzPdf(zrzut, { robocza: false }); } catch (e) { console.error(e); pokazToast("Notatka zapisana, ale PDF nie powstał"); }
+    }
+    setPracuje(false);
+  }
+  async function pdfBiezacy() {
+    setPracuje(true);
+    try { await narPobierzPdf(notatka, { robocza: true }); }
+    catch (e) { console.error(e); pokazToast("Nie udało się zbudować PDF"); }
+    finally { setPracuje(false); }
+  }
+  async function pdfArchiwalny(n) {
+    setPracuje(true);
+    try {
+      const m = await migawkaNarady(n.id);
+      if (!m) { pokazToast("Ta narada nie ma zapisanej notatki w generatorze"); return; }
+      await narPobierzPdf(m, { robocza: false });
+    } catch (e) { console.error(e); pokazToast("Nie udało się zbudować PDF"); }
+    finally { setPracuje(false); }
+  }
+  async function otworzPonownie(n) {
+    if (!window.confirm(`Otworzyć ponownie naradę nr ${narNumer(n)}? Notatka zostanie zapisana na nowo przy kolejnym zamknięciu.`)) return;
+    await akcja(() => otworzPonownieNarade(n.id), `Narada nr ${narNumer(n)} otwarta ponownie`);
+  }
+
+  const zakladkaNav = (
+    <PasekNawigacji aktywny="narada" jestAdmin={jestAdmin} email={email} onForm={onForm} onArchiwum={onArchiwum}
+      onCashflow={onCashflow} onKoordynacja={onKoordynacja} onAdmin={onAdmin} onWyloguj={onWyloguj} />
+  );
+  const opak = (tresc) => (
+    <div style={{ fontFamily: "'Segoe UI', system-ui, sans-serif", background: C.jasny, minHeight: "100vh", color: C.czarny }}>
+      <style>{globalCSS}</style>
+      {zakladkaNav}
+      <main style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 24px 100px" }}>{tresc}</main>
+    </div>
+  );
+  if (ladowanie) return opak(<div style={{ textAlign: "center", padding: 40, color: C.szary }}>Wczytywanie…</div>);
+  if (blad || !notatka) return opak(<div style={{ color: C.czerwony, fontSize: 14 }}>{blad || "Brak danych."}</div>);
+
+  const naNaradzie = notatka.segmenty.flatMap((s) => s.pozycje);
+  const ileAkt = naNaradzie.filter((x) => x.aktualna).length;
+  const mojeBez = naNaradzie.filter((x) => x.pmIds.includes(profil?.id) && !x.aktualna);
+  const nieprzydzielone = notatka.nieprzydzielone.filter((x) => jestAdmin || x.pmIds.includes(profil?.id));
+  const zamkniete = narady.filter((n) => n.zamknieta);
+
+  return opak(<>
+    {prezentacja && <TrybNarady notatka={notatka} onZamknij={() => setPrezentacja(false)} onOdswiez={odswiezCicho} />}
+    {historia && <NarHistoria x={historia.x} wiersze={historia.wiersze} uzytMap={uzytMap} onZamknij={() => setHistoria(null)} />}
+
+    <NaglowekEkranu
+      eyebrow="Dział Realizacji"
+      tytul={otwarta ? "Narada nr" : "Narada"}
+      num={otwarta ? narNumer(otwarta) : null}
+      sub={otwarta
+        ? `${narDzienTyg(otwarta.data)}, ${fmtPL(otwarta.data)} · aktualne ${ileAkt} z ${naNaradzie.length} inwestycji${granica ? ` · „nowe” = dodane po ${wplDataCzas(granica)}` : ""}`
+        : `Brak otwartej narady. Wpisy dodane teraz trafią do najbliższej (nr ${narNumer(nastepna)}, ${fmtPL(nastepna.data)}).`}
+      akcje={<>
+        <button style={btnPrimary} onClick={() => setPrezentacja(true)} disabled={!naNaradzie.length}>▶ Tryb narady</button>
+        <button style={btnGhost} onClick={pdfBiezacy} disabled={pracuje}>⤓ PDF (wersja robocza)</button>
+        {jestAdmin && !otwarta && <button style={btnGhost} onClick={rozpocznij} disabled={pracuje}>Rozpocznij naradę nr {narNumer(nastepna)}</button>}
+        {jestAdmin && otwarta && <button style={{ ...btnGhost, borderColor: C.czerwony, color: C.czerwony }} onClick={zamknij} disabled={pracuje}>Zamknij naradę i zapisz notatkę</button>}
+      </>}
+    />
+
+    {mojeBez.length > 0 && (
+      <div style={{ marginBottom: 16, padding: "10px 16px", background: "#FBECEA", border: `1px solid ${C.czerwony}`, borderRadius: 8, fontSize: 13.5 }}>
+        <strong>Do uzupełnienia przed naradą:</strong> {mojeBez.map((x, k) => (
+          <React.Fragment key={x.projekt_id}>{k > 0 && ", "}<a href={`#nar-${x.projekt_id}`} style={{ color: C.czerwony }}>{x.nazwa}</a></React.Fragment>
+        ))} — brak wpisu ani zmiany karty od ostatniej narady.
+      </div>
+    )}
+
+    <div className="nar-siatka" style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap: 18, alignItems: "start" }}>
+      <section style={card}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <TytulSekcji>Nagłówek notatki{otwarta ? "" : " (propozycja)"}</TytulSekcji>
+          {jestAdmin && otwarta && !nagl && <button style={miniBtn} onClick={() => setNagl({ data: otwarta.data, uczestnicy: otwarta.uczestnicy || "", do_wiadomosci: otwarta.do_wiadomosci || "", akwizycja: otwarta.akwizycja || "" })}>✎ Edytuj</button>}
+        </div>
+        {nagl ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <label><span style={lbl}>Data narady</span><input type="date" value={nagl.data} onChange={(e) => setNagl({ ...nagl, data: e.target.value })} style={{ ...inp, width: 180 }} /></label>
+            <label><span style={lbl}>Uczestnicy</span><textarea value={nagl.uczestnicy} onChange={(e) => setNagl({ ...nagl, uczestnicy: e.target.value })} style={{ ...ta, minHeight: 60 }} /></label>
+            <label><span style={lbl}>Do wiadomości (jedna osoba w wierszu)</span><textarea value={nagl.do_wiadomosci} onChange={(e) => setNagl({ ...nagl, do_wiadomosci: e.target.value })} style={{ ...ta, minHeight: 90 }} /></label>
+            <label><span style={lbl}>Akwizycja (Dział Handlowy)</span><textarea value={nagl.akwizycja} onChange={(e) => setNagl({ ...nagl, akwizycja: e.target.value })} style={ta} /></label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button style={btnPrimary} disabled={pracuje || !nagl.data} onClick={zapiszNaglowek}>Zapisz</button>
+              <button style={btnGhost} onClick={() => setNagl(null)}>Anuluj</button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13.5, lineHeight: 1.45 }}>
+            <div><span style={{ ...lbl, display: "inline" }}>Uczestnicy: </span>{naglowek.uczestnicy || "—"}</div>
+            <div><span style={{ ...lbl, display: "inline" }}>Do wiadomości: </span>{(naglowek.do_wiadomosci || "—").split("\n").filter(Boolean).join(", ")}</div>
+            <div><span style={{ ...lbl, display: "inline" }}>Akwizycja: </span><span style={{ whiteSpace: "pre-wrap" }}>{naglowek.akwizycja || "—"}</span></div>
+          </div>
+        )}
+      </section>
+      <section style={card}>
+        <TytulSekcji>Zapisy aktualne na dzień</TytulSekcji>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <tbody>
+            {notatka.osoby.map((o) => (
+              <tr key={o.osoba} style={{ borderBottom: `1px solid ${C.jasny}` }}>
+                <td style={{ padding: "5px 2px" }}>{o.osoba}</td>
+                <td style={{ padding: "5px 2px", textAlign: "right", fontFamily: C.mono, fontSize: 12, color: o.aktualne ? C.zielony : C.czerwony }}>{o.data ? fmtPL(narDzienPL(o.data)) : "brak wpisów"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div style={{ fontSize: 11.5, color: C.szary, marginTop: 8 }}>Data ostatniego wpisu lub zmiany karty danej osoby. Czerwony = nic od ostatniej narady.</div>
+      </section>
+    </div>
+
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", margin: "6px 0 16px" }}>
+      <input placeholder="Szukaj: inwestycja, inwestor, PM…" value={filtr.szukaj} onChange={(e) => setFiltr({ ...filtr, szukaj: e.target.value })} style={{ ...inp, maxWidth: 320 }} />
+      <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.moje} onChange={(e) => setFiltr({ ...filtr, moje: e.target.checked })} /> Tylko moje</label>
+      <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.bezAkt} onChange={(e) => setFiltr({ ...filtr, bezAkt: e.target.checked })} /> Bez aktualizacji</label>
+      <button style={{ ...miniBtn, marginLeft: "auto" }} onClick={() => wczytaj()}>⟳ Odśwież</button>
+    </div>
+
+    {notatka.segmenty.map((s) => {
+      const lista = s.pozycje.map((x, i) => ({ x, lp: i + 1 })).filter(({ x }) => pasuje(x));
+      if (!lista.length) return null;
+      return (
+        <div key={s.kod} style={{ marginBottom: 10 }}>
+          <h2 style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: 22, margin: "18px 0 12px" }}>{s.kod} <span style={{ color: C.zolty }}>{s.pozycje.length}</span></h2>
+          {lista.map(({ x, lp }) => (
+            <NarKarta key={x.projekt_id} x={x} lp={lp} mozeEdytowac={mozeEdytowac(x)} jestAdmin={jestAdmin} mojeId={profil?.id}
+              onZapiszKarte={onZapiszKarte} onDodajWpis={onDodajWpis} onZmienWpis={onZmienWpis} onUsunWpis={onUsunWpis} onHistoria={onHistoria} />
+          ))}
+        </div>
+      );
+    })}
+
+    {nieprzydzielone.filter(pasuje).length > 0 && (
+      <div style={{ marginTop: 26 }}>
+        <h2 style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: 20, margin: "0 0 4px" }}>Poza naradą <span style={{ color: C.szary2 }}>{nieprzydzielone.length}</span></h2>
+        <p style={{ color: C.szary, fontSize: 13, margin: "0 0 12px" }}>
+          Aktywne inwestycje bez przydzielonego segmentu — nie trafiają do notatki. {jestAdmin ? "Przydziel B2C / B2B w „Edytuj” na karcie." : "Segment przydziela administrator."}
+        </p>
+        {nieprzydzielone.filter(pasuje).map((x) => (
+          <NarKarta key={x.projekt_id} x={x} lp={null} mozeEdytowac={mozeEdytowac(x)} jestAdmin={jestAdmin} mojeId={profil?.id}
+            onZapiszKarte={onZapiszKarte} onDodajWpis={onDodajWpis} onZmienWpis={onZmienWpis} onUsunWpis={onUsunWpis} onHistoria={onHistoria} />
+        ))}
+      </div>
+    )}
+
+    {zamkniete.length > 0 && (
+      <section style={{ ...card, marginTop: 26 }}>
+        <TytulSekcji>Archiwum narad</TytulSekcji>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+          <thead><tr><th style={thAdm}>Nr</th><th style={thAdm}>Data</th><th style={thAdm}>Zamknięto</th><th style={thAdm}></th></tr></thead>
+          <tbody>
+            {zamkniete.map((n, k) => (
+              <tr key={n.id} style={{ borderBottom: `1px solid ${C.jasny}` }}>
+                <td style={{ padding: "8px 12px", fontWeight: 700 }}>{narNumer(n)}</td>
+                <td style={{ padding: "8px 12px" }}>{fmtPL(n.data)}</td>
+                <td style={{ padding: "8px 12px", fontFamily: C.mono, fontSize: 12 }}>{n.zamknieto ? wplDataCzas(n.zamknieto) : "—"}</td>
+                <td style={{ padding: "8px 12px", textAlign: "right", display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                  {n.ma_migawke ? <button style={miniBtn} disabled={pracuje} onClick={() => pdfArchiwalny(n)}>⤓ PDF</button>
+                    : <span style={{ color: C.szary, fontSize: 12 }}>notatka sprzed generatora (.docx)</span>}
+                  {jestAdmin && !otwarta && k === 0 && <button style={miniBtn} onClick={() => otworzPonownie(n)}>Otwórz ponownie</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    )}
+  </>);
+}
+
 const card = { background: C.bialy, border: `1px solid ${C.linia}`, borderRadius: 8, padding: 22, marginBottom: 18, boxShadow: "0 1px 2px rgba(0,0,0,0.03)" };
 const secTitle = { display: "inline-block", fontFamily: C.mono, fontWeight: 400, fontSize: 12, textTransform: "uppercase", letterSpacing: "0.13em", color: C.zoltyDeep, marginBottom: 14 };
 const lbl = { display: "block", fontFamily: C.mono, fontSize: 9.5, fontWeight: 400, textTransform: "uppercase", letterSpacing: "0.12em", color: C.szary, marginBottom: 5 };
@@ -7992,6 +8961,9 @@ const globalCSS = `
   /* Aplikacja zainstalowana (PWA) na iPhonie z notchem: odsuń pasek od krawędzi. */
   .nav-pasek { padding-top: env(safe-area-inset-top) !important; }
   footer { padding-bottom: env(safe-area-inset-bottom); }
+  @media screen and (max-width: 820px) {
+    .nar-siatka { grid-template-columns: minmax(0, 1fr) !important; }
+  }
   @media screen and (max-width: 640px) {
     /* --- Telefon: pasek nawigacji — logo + „☰ Menu”, zakładki w rozwijanej liście --- */
     .nav-wnetrze { padding: 10px 14px !important; flex-wrap: wrap !important; }

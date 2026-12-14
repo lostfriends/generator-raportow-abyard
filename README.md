@@ -82,6 +82,7 @@ supabase/
 ├── kartoteka_sync.sql        ← raporty.zaktualizowano, sync_wydania, kartoteka_eksport()
 ├── asystent_ai.sql           ← analizy_portfela, ai_uzycie, reset dziennej analizy (asystent AI)
 ├── wplywy.sql                ← moduł Wpływy od kontrahentów, role Księgowość / oczekuje (patrz niżej)
+├── narada.sql                ← zakładka Narada: karty inwestycji, wpisy PM, narady, historia (patrz niżej)
 └── functions/
     ├── przypomnienia-raporty/ ← cykliczne przypomnienia mailowe do PM i adminów
     ├── kartoteka-sync/        ← eksport bazy mailem do Kartoteki (README w katalogu)
@@ -101,7 +102,7 @@ Skrzynki nadawcze: `przypomnienia-raporty` — **`tech@abyard.pl`** (od 10.2026)
 | Rola (`uzytkownicy.rola`) | Dostęp |
 |---|---|
 | `admin` | wszystko, w tym panel admina i nadawanie ról |
-| `pm` | raporty swoich inwestycji, archiwum, Harmonogram finansowy, Kto co prowadzi; Wpływy: podgląd wszystkiego, prognozy (transze bez FV, niezapłacone) tylko na swoich kontraktach |
+| `pm` | raporty swoich inwestycji, archiwum, Harmonogram finansowy, Kto co prowadzi, Narada (karty i wpisy swoich inwestycji); Wpływy: podgląd wszystkiego, prognozy (transze bez FV, niezapłacone) tylko na swoich kontraktach |
 | `ksiegowosc` | moduł Wpływy od kontrahentów (kontrakty, FV, zapłaty, historia zmian) i podgląd „Kto co prowadzi”; brak raportów i archiwum |
 | `oczekuje` | nowe konto — po zalogowaniu ekran „Oczekiwanie na nadanie uprawnień”, w bazie nie widzi żadnych danych |
 
@@ -168,6 +169,47 @@ python3 scripts/import-wplywy-xlsx.py "CASH FLOW WPŁYWY Z FV.xlsx" --projekty p
    `raport_anomalii.csv` — przejrzeć i poprawić ręcznie.
 2. Drugie uruchomienie z `--mapowanie import/mapowanie_kontraktow.csv` generuje `import_wplywy.sql`
    do wklejenia w SQL Editor. Kontrakty niemieckie oraz wiersze z `pomin=1` są pomijane.
+
+---
+
+## Narada (notatka z cotygodniowej narady)
+
+Zakładka **„Narada”** (Admin i PM) zastępuje plik „NOTATKA ABYARD PREF.docx” na SharePoint.
+
+| Co | Skąd |
+|---|---|
+| nazwa inwestycji, PM, „Kto prowadzi” | generator (`projekty`, `przypisania`) |
+| rozpoczęcie / zakończenie, % zaawansowania, status terminu, podsumowanie i opóźnienia | ostatni raport z budowy |
+| wpływy: wpłynęło / po terminie / najbliższy wpływ | moduł Wpływy od kontrahentów |
+| opis, inwestor, kontrakt, kontrakt MAB/Abyard, stan, uwagi do terminów, kontraktowanie, uwagi, opiekun klienta | karta inwestycji — PM (`narada_karty`) |
+| zaawansowanie / stan | datowane wpisy PM (`narada_wpisy`) |
+| numer, data, uczestnicy, do wiadomości, akwizycja | nagłówek narady — Admin (`narady`) |
+
+Cykl: Admin klika „Rozpocznij naradę nr N/RRRR” (numer kolejny w roku, data = najbliższa środa,
+uczestnicy i „do wiadomości” z poprzedniej narady). PM przed naradą lub w jej trakcie dopisują wpisy
+i aktualizują kartę. Wpisy dodane po zamknięciu poprzedniej narady są **pogrubione**. Inwestycja bez
+żadnej zmiany od poprzedniej narady ma czerwony znacznik „bez aktualizacji”, a tabela „Zapisy aktualne
+na dzień” pokazuje datę ostatniej zmiany każdego PM. **▶ Tryb narady** to pełny ekran do wyświetlania:
+jedna inwestycja na slajd (← / →, Esc), dane odświeżane co minutę. „Zamknij naradę i zapisz notatkę”
+zapisuje migawkę (`narady.migawka`) i pobiera PDF. PDF każdej zamkniętej narady jest w „Archiwum narad”.
+
+Uprawnienia (pilnuje baza, RLS + triggery): PM edytuje karty i dodaje wpisy tylko w inwestycjach,
+do których jest przypisany. Własne wpisy poprawia i usuwa do zamknięcia narady, później tylko Admin.
+Segment B2C / B2B / „pomiń” i kolejność ustala Admin. Inwestycja bez segmentu jest w sekcji „Poza naradą”
+i nie trafia do notatki. Księgowość nie ma dostępu. Każda zmiana karty i wpisu trafia do `narada_historia`
+(przycisk „Historia zmian” na karcie).
+
+Wdrożenie: `supabase/narada.sql`, potem jednorazowo import ostatniej notatki z pliku .docx:
+
+```bash
+python3 scripts/import-narada-docx.py NOTATKA.docx --numer 46 --rok 2026 --data 2026-12-09 \
+  --mapowanie scripts/narada-mapowanie-46-2026.csv > supabase/narada_import_46_2026.sql
+```
+
+Mapowanie to CSV „nazwa w notatce;nazwa inwestycji w generatorze”. Import tworzy karty inwestycji i zamkniętą
+naradę (bez migawki, więc kolejna dostaje następny numer). Treść historyczna przechodzi dosłownie: akapit = wpis,
+pole daty puste. **Wygenerowany SQL i mapowanie zawierają dane klientów — są w `.gitignore`, nie commitować**
+(repozytorium jest publiczne).
 
 ---
 

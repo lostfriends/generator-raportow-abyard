@@ -1052,3 +1052,121 @@ export async function historiaWplywow(rekordId) {
   if (error) throw error;
   return data || [];
 }
+
+/* ===========================================================================
+   NARADA — notatka z cotygodniowej narady (schemat: supabase/narada.sql)
+   Karta inwestycji (dane stałe + kontraktowanie/uwagi), datowane wpisy PM,
+   nagłówek narady i migawka notatki zapisywana przy zamknięciu.
+   =========================================================================== */
+
+// Ostatni raport każdej inwestycji — skrót do notatki (podsumowanie, opóźnienia,
+// harmonogram do % zaawansowania). Zwraca mapę { projekt_id: wiersz }.
+export async function ostatnieRaportyDoNarady() {
+  const { data, error } = await supabase
+    .from("raporty")
+    .select("projekt_id, numer, data_opracowania, okres_do, podsumowanie, opoznienia, harmonogram")
+    .order("data_opracowania", { ascending: false, nullsFirst: false })
+    .order("numer", { ascending: false });
+  if (error) throw error;
+  const mapa = {};
+  for (const r of data || []) if (!mapa[r.projekt_id]) mapa[r.projekt_id] = r;
+  return mapa;
+}
+
+// Wszystko, czego potrzebuje zakładka Narada — jednym wywołaniem.
+// Wpływy są dodatkiem: ich błąd nie blokuje modułu (zwraca pustą listę).
+export async function daneNarady() {
+  const [narady, karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty] = await Promise.all([
+    supabase.from("narady")
+      .select("id, rok, numer, data, uczestnicy, do_wiadomosci, akwizycja, zamknieta, zamknieto, utworzono, ma_migawke:migawka->>wersja")
+      .order("rok", { ascending: false }).order("numer", { ascending: false })
+      .then(({ data, error }) => { if (error) throw error; return data || []; }),
+    supabase.from("narada_karty").select("*")
+      .then(({ data, error }) => { if (error) throw error; return data || []; }),
+    supabase.from("narada_wpisy").select("*").order("lp", { ascending: true })
+      .then(({ data, error }) => { if (error) throw error; return data || []; }),
+    listaAktywnychProjektow(),
+    listaPrzypisan(),
+    listaUzytkownikow(),
+    terminyZRaportow(),
+    ostatnieRaportyDoNarady(),
+    listaWplywow().catch((e) => { console.error(e); return []; }),
+  ]);
+  return { narady, karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty };
+}
+
+const POLA_KARTY = ["segment", "kolejnosc", "opis", "inwestor", "kontrakt", "kontrakt_mab", "opiekun", "stan", "terminy", "kontraktowanie", "uwagi"];
+
+// Zapis karty inwestycji (upsert po projekt_id). Puste teksty -> null.
+// Segment i kolejność wysyła tylko admin (dla PM baza i tak by je odrzuciła).
+export async function zapiszKarteNarady(projektId, pola, { admin = false } = {}) {
+  const wiersz = { projekt_id: projektId };
+  for (const k of POLA_KARTY) {
+    if (!(k in pola)) continue;
+    if (!admin && (k === "segment" || k === "kolejnosc")) continue;
+    const v = pola[k];
+    wiersz[k] = v === "" || v === undefined ? null : (k === "kolejnosc" ? Number(v) : v);
+  }
+  const { error } = await supabase.from("narada_karty").upsert(wiersz, { onConflict: "projekt_id" });
+  if (error) throw error;
+}
+
+export async function dodajWpisNarady({ projekt_id, data, tresc }) {
+  const { error } = await supabase.from("narada_wpisy").insert({ projekt_id, data: data || null, tresc });
+  if (error) throw error;
+}
+
+// Zmiana wpisu. `.select()` — RLS po cichu pomija wiersze bez uprawnień, więc
+// pusta odpowiedź = brak prawa (np. wpis z już zamkniętej narady).
+export async function zmienWpisNarady(id, { data, tresc }) {
+  const { data: w, error } = await supabase.from("narada_wpisy")
+    .update({ data: data || null, tresc }).eq("id", id).select("id");
+  if (error) throw error;
+  if (!w || w.length === 0) throw new Error("Brak uprawnień: wpis z zamkniętej narady poprawia administrator");
+}
+
+export async function usunWpisNarady(id) {
+  const { data: w, error } = await supabase.from("narada_wpisy").delete().eq("id", id).select("id");
+  if (error) throw error;
+  if (!w || w.length === 0) throw new Error("Brak uprawnień: wpis z zamkniętej narady usuwa administrator");
+}
+
+export async function zalozNarade(pola) {
+  const { data, error } = await supabase.from("narady").insert(pola).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function zapiszNarade(id, pola) {
+  const { error } = await supabase.from("narady").update(pola).eq("id", id);
+  if (error) throw error;
+}
+
+// Zamknięcie: zapis migawki notatki (to, co zostało omówione) i znacznika czasu —
+// od tej chwili liczy się „nowe od ostatniej narady”.
+export async function zamknijNarade(id, migawka) {
+  const { error } = await supabase.from("narady")
+    .update({ zamknieta: true, zamknieto: new Date().toISOString(), migawka }).eq("id", id);
+  if (error) throw error;
+}
+
+// Ponowne otwarcie (admin, do poprawek). Migawka zostaje do kolejnego zamknięcia.
+export async function otworzPonownieNarade(id) {
+  const { error } = await supabase.from("narady").update({ zamknieta: false }).eq("id", id);
+  if (error) throw error;
+}
+
+export async function migawkaNarady(id) {
+  const { data, error } = await supabase.from("narady").select("migawka").eq("id", id).single();
+  if (error) throw error;
+  return data?.migawka || null;
+}
+
+// Historia zmian karty i wpisów jednej inwestycji (najnowsze na górze).
+export async function historiaNarady(projektId) {
+  const { data, error } = await supabase.from("narada_historia")
+    .select("*").eq("projekt_id", projektId)
+    .order("kiedy", { ascending: false }).limit(100);
+  if (error) throw error;
+  return data || [];
+}

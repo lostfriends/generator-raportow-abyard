@@ -11,3 +11,7 @@ package-lock.json
 # Ręcznie pakowany build do deployu manualnego
 abyard-dist.zip
 __pycache__/
+
+# Narada: import notatki i mapowanie nazw zawierają dane klientów — nie commitować (repo publiczne)
+supabase/narada_import_*.sql
+scripts/narada-mapowanie-*.csv
