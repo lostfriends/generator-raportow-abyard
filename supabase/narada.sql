@@ -251,3 +251,8 @@ create policy nh_select on public.narada_historia for select to authenticated us
 
 -- Kolumny dodane po pierwszej wersji skryptu (idempotentnie).
 alter table public.narada_karty add column if not exists terminy text;
+
+-- Stały search_path dla funkcji wyzwalaczy (linter Supabase 0011).
+alter function public.narada_znacznik() set search_path = public;
+alter function public.narada_karty_straznik() set search_path = public;
+alter function public.narada_wpisy_straznik() set search_path = public;
