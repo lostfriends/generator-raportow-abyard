@@ -1280,6 +1280,7 @@ function PrzyciskPowiadomien() {
     (async () => {
       if (pushWymagaInstalacji()) return setStan("ios");
       if (!pushObslugiwany()) return setStan("brak");
+      navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
       const sub = await pushBiezacaSubskrypcja().catch(() => null);
       if (zyje) setStan(sub && Notification.permission === "granted" ? "wl" : "wyl");
     })();
@@ -1309,7 +1310,9 @@ function PrzyciskPowiadomien() {
       {menu && wl && (
         <span style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", background: C.bialy, borderRadius: 6, boxShadow: "0 6px 24px rgba(0,0,0,0.25)", minWidth: 220, zIndex: 30, padding: "4px 0", display: "block" }}>
           <span style={{ display: "block", padding: "8px 12px", fontSize: 12, color: C.szary }}>Powiadomienia o wpłatach są włączone na tym urządzeniu.</span>
-          <button style={mBtn} onClick={() => { setMenu(false); robi(async () => { const w = await testPowiadomienia(); window.alert(w?.wyslane ? "Wysłano powiadomienie testowe." : "Nie udało się wysłać — wyłącz i włącz powiadomienia ponownie."); }); }}>Wyślij test</button>
+          <button style={mBtn} onClick={() => { setMenu(false); robi(async () => { const w = await testPowiadomienia();
+                const szcz = (w?.wyniki || []).map((x) => `${x.host.replace(/^.*?\.(\w+\.\w+)$/, "$1")}: ${x.kod ?? "?"}${x.blad ? " " + x.blad : ""}`).join("\n");
+                window.alert((w?.wyslane ? `Wysłano powiadomienie testowe na ${w.wyslane} z ${w.urzadzenia} urządzeń.` : "Nie udało się wysłać — wyłącz i włącz powiadomienia ponownie.") + (szcz ? "\n\n" + szcz : "")); }); }}>Wyślij test</button>
           <button style={{ ...mBtn, color: C.czerwony }} onClick={() => { setMenu(false); robi(async () => { await wylaczPowiadomienia(); setStan("wyl"); }); }}>Wyłącz na tym urządzeniu</button>
         </span>
       )}

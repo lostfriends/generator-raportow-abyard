@@ -3,7 +3,7 @@
    wersja po wdrożeniu (jak dotychczasowe Cache-Control: must-revalidate); kopia
    z cache tylko gdy nie ma sieci. Zapytania do Supabase i innych domen
    przechodzą bez udziału SW (nic z danych nie trafia do cache). */
-const CACHE = "abyard-app-v1";
+const CACHE = "abyard-app-v2"; // v2: powiadomienia push
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {

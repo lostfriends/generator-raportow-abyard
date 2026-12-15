@@ -46,7 +46,7 @@ async function klucze(): Promise<{ publiczny: string; prywatny: string }> {
 }
 
 const zl = (v: number | null) =>
-  v == null ? "" : new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v).replace(/ /g, " ") + " zł";
+  v == null ? "" : new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v).replace(/\u00a0/g, " ") + " zł";
 
 // Wysyłka na wszystkie urządzenia podanych osób; wygasłe subskrypcje usuwa.
 async function wyslij(uzytkownicy: string[], tresc: Record<string, unknown>) {
@@ -56,17 +56,22 @@ async function wyslij(uzytkownicy: string[], tresc: Record<string, unknown>) {
   const { data: subs, error } = await supa.from("push_subskrypcje").select("id, endpoint, p256dh, auth").in("uzytkownik", uzytkownicy);
   if (error) throw error;
   let wyslane = 0;
+  const wyniki: { host: string; kod: number | null; blad?: string }[] = [];
   await Promise.all((subs || []).map(async (s) => {
+    const host = new URL(s.endpoint).host;
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(tresc), { TTL: 86400, urgency: "high" });
+      const r = await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(tresc), { TTL: 86400, urgency: "high" });
       wyslane++;
+      wyniki.push({ host, kod: r?.statusCode ?? null });
     } catch (e) {
-      const kod = (e as { statusCode?: number }).statusCode;
+      const kod = (e as { statusCode?: number }).statusCode ?? null;
+      const blad = String((e as { body?: string }).body || (e as Error).message).slice(0, 300);
+      wyniki.push({ host, kod, blad });
       if (kod === 404 || kod === 410) await supa.from("push_subskrypcje").delete().eq("id", s.id);
-      else console.error("push", kod, (e as Error).message);
     }
   }));
-  return { urzadzenia: (subs || []).length, wyslane };
+  console.log("push wyniki", JSON.stringify(wyniki));
+  return { urzadzenia: (subs || []).length, wyslane, wyniki };
 }
 
 async function zaplata(pozycjaId: string) {
