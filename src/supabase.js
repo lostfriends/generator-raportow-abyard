@@ -1215,7 +1215,25 @@ export async function wlaczPowiadomienia() {
     const nowy = b64urlNaBajty(klucz);
     if (stary.length !== nowy.length || stary.some((v, i) => v !== nowy[i])) { await sub.unsubscribe(); sub = null; }
   }
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlNaBajty(klucz) });
+  if (!sub) {
+    const opcje = { userVisibleOnly: true, applicationServerKey: b64urlNaBajty(klucz) };
+    try { sub = await reg.pushManager.subscribe(opcje); }
+    catch (e1) {
+      // Chrome/Edge potrafią odrzucić pierwszą próbę zaraz po rejestracji SW — ponawiamy raz.
+      await new Promise((r) => setTimeout(r, 1500));
+      try { sub = await reg.pushManager.subscribe(opcje); }
+      catch (e2) {
+        console.error("push subscribe", e1, e2);
+        const brave = navigator.brave && (await navigator.brave.isBrave().catch(() => false));
+        if (/push service/i.test(e2?.message || "")) {
+          throw new Error(brave
+            ? "Przeglądarka Brave ma domyślnie wyłączone powiadomienia push. Włącz: brave://settings/privacy → „Use Google services for push messaging”, uruchom Brave ponownie i spróbuj jeszcze raz."
+            : "Przeglądarka nie połączyła się z usługą powiadomień (" + e2.message + "). Najczęściej blokuje to sieć firmowa / VPN / antywirus albo wyłączone powiadomienia w Windows (Ustawienia → System → Powiadomienia). Spróbuj w Chrome lub Edge bez VPN albo na telefonie.");
+        }
+        throw e2;
+      }
+    }
+  }
   const j = sub.toJSON();
   const { error } = await supabase.rpc("push_zapisz_subskrypcje", {
     p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_urzadzenie: navigator.userAgent.slice(0, 200),
