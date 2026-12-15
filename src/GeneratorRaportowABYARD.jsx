@@ -89,6 +89,12 @@ import {
   otworzPonownieNarade,
   migawkaNarady,
   historiaNarady,
+  pushObslugiwany,
+  pushWymagaInstalacji,
+  pushBiezacaSubskrypcja,
+  wlaczPowiadomienia,
+  wylaczPowiadomienia,
+  testPowiadomienia,
 } from "./supabase";
 import { pobierzXlsx, adres, STYLE } from "./xlsx";
 
@@ -1263,6 +1269,54 @@ function EkranOczekiwania({ email, onSprawdz }) {
 // bez przeciągania nowych propsów przez każdy widok, który renderuje pasek.
 const NawCtx = React.createContext({ onWplywy: null, onNarada: null, ksiegowosc: false });
 
+// 🔔 Powiadomienia push o wpłatach (per urządzenie). PM: wpłaty na jego kontraktach,
+// admin: wszystkie. Wysyłka: Edge Function `powiadomienia-push`.
+function PrzyciskPowiadomien() {
+  const [stan, setStan] = React.useState("?"); // ? | brak | ios | wl | wyl
+  const [menu, setMenu] = React.useState(false);
+  const [praca, setPraca] = React.useState(false);
+  React.useEffect(() => {
+    let zyje = true;
+    (async () => {
+      if (pushWymagaInstalacji()) return setStan("ios");
+      if (!pushObslugiwany()) return setStan("brak");
+      const sub = await pushBiezacaSubskrypcja().catch(() => null);
+      if (zyje) setStan(sub && Notification.permission === "granted" ? "wl" : "wyl");
+    })();
+    return () => { zyje = false; };
+  }, []);
+  if (stan === "?" || stan === "brak") return null;
+
+  const robi = async (fn) => { setPraca(true); try { await fn(); } catch (e) { console.error(e); window.alert(e.message || String(e)); } finally { setPraca(false); } };
+  const wlacz = () => robi(async () => {
+    await wlaczPowiadomienia(); setStan("wl");
+    const w = await testPowiadomienia().catch(() => null);
+    window.alert(`Powiadomienia o wpłatach włączone na tym urządzeniu.${w?.wyslane ? " Wysłałem powiadomienie testowe." : ""}`);
+  });
+  const klik = () => {
+    if (stan === "ios") return window.alert("Na iPhonie powiadomienia działają tylko w aplikacji dodanej do ekranu początkowego:\nSafari → Udostępnij → „Do ekranu początkowego”, potem otwórz aplikację z ikony i włącz powiadomienia.");
+    if (stan === "wyl") return wlacz();
+    setMenu((m) => !m);
+  };
+  const wl = stan === "wl";
+  const mBtn = { display: "block", width: "100%", textAlign: "left", background: "transparent", border: "none", color: C.czarny, padding: "8px 12px", fontSize: 13, cursor: "pointer" };
+  return (
+    <span style={{ position: "relative" }}>
+      <button onClick={klik} disabled={praca} title={wl ? "Powiadomienia o wpłatach: włączone na tym urządzeniu" : "Włącz powiadomienia o wpłatach od klientów"}
+        style={{ background: "transparent", color: wl ? C.zolty : "#8A867E", fontFamily: C.mono, border: `1px solid ${wl ? C.zolty : "rgba(255,255,255,0.12)"}`, padding: "6px 10px", borderRadius: 4, fontSize: 10.5, cursor: "pointer", whiteSpace: "nowrap" }}>
+        {praca ? "…" : wl ? "🔔 Powiadomienia wł." : "🔕 Włącz powiadomienia"}
+      </button>
+      {menu && wl && (
+        <span style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", background: C.bialy, borderRadius: 6, boxShadow: "0 6px 24px rgba(0,0,0,0.25)", minWidth: 220, zIndex: 30, padding: "4px 0", display: "block" }}>
+          <span style={{ display: "block", padding: "8px 12px", fontSize: 12, color: C.szary }}>Powiadomienia o wpłatach są włączone na tym urządzeniu.</span>
+          <button style={mBtn} onClick={() => { setMenu(false); robi(async () => { const w = await testPowiadomienia(); window.alert(w?.wyslane ? "Wysłano powiadomienie testowe." : "Nie udało się wysłać — wyłącz i włącz powiadomienia ponownie."); }); }}>Wyślij test</button>
+          <button style={{ ...mBtn, color: C.czerwony }} onClick={() => { setMenu(false); robi(async () => { await wylaczPowiadomienia(); setStan("wyl"); }); }}>Wyłącz na tym urządzeniu</button>
+        </span>
+      )}
+    </span>
+  );
+}
+
 function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashflow, onKoordynacja, onAdmin, onWyloguj }) {
   const { onWplywy, onNarada, ksiegowosc } = React.useContext(NawCtx);
   // Telefon: zakładki chowają się pod przyciskiem „☰ Menu” (CSS: .nav-mob-btn / .nav-lista).
@@ -1305,6 +1359,7 @@ function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashf
             {jestAdmin && <span style={{ background: C.zolty, color: "#161512", fontWeight: 700, fontSize: 9, letterSpacing: "0.06em", padding: "2px 6px", borderRadius: 3 }}>ADMIN</span>}
             {ksiegowosc && <span style={{ background: C.zolty, color: "#161512", fontWeight: 700, fontSize: 9, letterSpacing: "0.06em", padding: "2px 6px", borderRadius: 3 }}>KSIĘGOWOŚĆ</span>}
           </span>
+          {!ksiegowosc && <PrzyciskPowiadomien />}
           <button onClick={onWyloguj}
             style={{ background: "transparent", color: "#8A867E", fontFamily: C.mono, border: `1px solid rgba(255,255,255,0.12)`, padding: "6px 12px", borderRadius: 4, fontSize: 10.5, cursor: "pointer" }}>
             Wyloguj
@@ -1808,7 +1863,12 @@ const TOKEN_PUBLICZNY = (() => {
 
 export default function GeneratorRaportowABYARD() {
   const [form, setForm] = useState({ ...PUSTY_RAPORT, dataOpracowania: dzisISO() });
-  const [widok, setWidok] = useState("form"); // form | preview | archiwum
+  // ?widok=wplywy — wejście z powiadomienia o wpłacie.
+  const [widok, setWidok] = useState(() => {
+    const w = new URLSearchParams(window.location.search).get("widok");
+    if (w) window.history.replaceState(null, "", window.location.pathname);
+    return w === "wplywy" ? "wplywy" : "form";
+  }); // form | preview | archiwum
   const [projekty, setProjekty] = useState([]); // [{id, nazwa}] — z bazy
   const [zapisywanie, setZapisywanie] = useState(false);
   const [zapisanyId, setZapisanyId] = useState(null); // ID raportu zapisanego w tej sesji (do aktualizacji)

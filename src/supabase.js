@@ -1170,3 +1170,69 @@ export async function historiaNarady(projektId) {
   if (error) throw error;
   return data || [];
 }
+
+/* ===========================================================================
+   POWIADOMIENIA PUSH (PWA) — „wpłynęła płatność”
+   Schemat: supabase/powiadomienia_push.sql, wysyłka: Edge Function
+   `powiadomienia-push`. Subskrypcja jest per urządzenie/przeglądarka.
+   =========================================================================== */
+
+const FUNKCJA_PUSH = `${SUPABASE_URL}/functions/v1/powiadomienia-push`;
+
+export const pushObslugiwany = () =>
+  typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+// iPhone/iPad: Web Push działa tylko w aplikacji dodanej do ekranu początkowego.
+export const pushWymagaInstalacji = () => {
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const pwa = window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+  return ios && !pwa;
+};
+
+function b64urlNaBajty(s) {
+  const b = atob((s + "=".repeat((4 - (s.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+
+export async function pushBiezacaSubskrypcja() {
+  if (!pushObslugiwany()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+export async function wlaczPowiadomienia() {
+  if (!pushObslugiwany()) throw new Error("Ta przeglądarka nie obsługuje powiadomień push");
+  const zgoda = await Notification.requestPermission();
+  if (zgoda !== "granted") throw new Error("Brak zgody na powiadomienia (zmienisz to w ustawieniach przeglądarki / telefonu)");
+  const reg = await navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready);
+  const odp = await fetch(`${FUNKCJA_PUSH}?klucz=1`);
+  if (!odp.ok) throw new Error("Nie udało się pobrać klucza powiadomień");
+  const { klucz } = await odp.json();
+  let sub = await reg.pushManager.getSubscription();
+  // Subskrypcja z innym kluczem (np. po wymianie kluczy) — tworzymy nową.
+  if (sub && sub.options?.applicationServerKey) {
+    const stary = new Uint8Array(sub.options.applicationServerKey);
+    const nowy = b64urlNaBajty(klucz);
+    if (stary.length !== nowy.length || stary.some((v, i) => v !== nowy[i])) { await sub.unsubscribe(); sub = null; }
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlNaBajty(klucz) });
+  const j = sub.toJSON();
+  const { error } = await supabase.rpc("push_zapisz_subskrypcje", {
+    p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_urzadzenie: navigator.userAgent.slice(0, 200),
+  });
+  if (error) throw error;
+  return sub;
+}
+
+export async function wylaczPowiadomienia() {
+  const sub = await pushBiezacaSubskrypcja();
+  if (!sub) return;
+  await supabase.from("push_subskrypcje").delete().eq("endpoint", sub.endpoint);
+  await sub.unsubscribe();
+}
+
+export async function testPowiadomienia() {
+  const { data, error } = await supabase.functions.invoke("powiadomienia-push", { body: { test: true } });
+  if (error) throw error;
+  return data; // { urzadzenia, wyslane }
+}

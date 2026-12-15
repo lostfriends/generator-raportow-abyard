@@ -38,3 +38,33 @@ self.addEventListener("fetch", (e) => {
     }
   })());
 });
+
+/* Powiadomienia push (np. „Wpłata: …” po oznaczeniu zapłaty przez Księgowość).
+   Treść przychodzi z Edge Function `powiadomienia-push`: { tytul, tekst, url, tag }. */
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { tekst: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.tytul || "Abyard", {
+    body: d.tekst || "",
+    icon: "/ikona-192.png",
+    badge: "/ikona-192.png",
+    tag: d.tag || undefined,
+    data: { url: d.url || "/" },
+  }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const cel = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin).href;
+  e.waitUntil((async () => {
+    const okna = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const o of okna) {
+      if (new URL(o.url).origin === self.location.origin) {
+        await o.focus();
+        try { await o.navigate(cel); } catch {}
+        return;
+      }
+    }
+    await self.clients.openWindow(cel);
+  })());
+});

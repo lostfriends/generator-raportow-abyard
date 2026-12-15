@@ -286,3 +286,22 @@ jak aplikację (PWA: `src/pwa/` — manifest, ikony, service worker; ikony gener
 
 Service worker działa w trybie „najpierw sieć”: po wdrożeniu zawsze ładuje się nowa wersja, a kopia
 z pamięci podręcznej służy tylko przy braku internetu. Danych z Supabase nie zapisuje.
+
+### Powiadomienia o wpłatach (push)
+
+Gdy Księgowość ustawi transzę na „Zapłacono: TAK” (zakładka Wpływy), na telefon / komputer przychodzi
+powiadomienie „Wpłata: [kontrakt]” z kwotą brutto, numerem FV i osobą, która oznaczyła zapłatę.
+Kliknięcie otwiera zakładkę Wpływy (`/?widok=wplywy`).
+
+- **Kto dostaje:** PM kontraktu (`wplywy_kontrakty.pm_id` i przypisania inwestycji) oraz admini —
+  bez osoby, która oznaczyła zapłatę. Jedno powiadomienie na transzę.
+- **Włączenie:** każdy na swoim urządzeniu, przycisk „🔕 Włącz powiadomienia” w pasku u góry (PM
+  i admin; Księgowość go nie ma). Po włączeniu przychodzi powiadomienie testowe; menu pod „🔔
+  Powiadomienia wł.” ma „Wyślij test” i „Wyłącz na tym urządzeniu”.
+- **iPhone:** tylko w aplikacji dodanej do ekranu początkowego (iOS 16.4+), włączanej z ikony.
+- Import danych (SQL / skrypty) nie wysyła powiadomień.
+
+Technicznie: `supabase/powiadomienia_push.sql` (subskrypcje, trigger `wplywy_push_zaplata` → pg_net)
+i Edge Function `supabase/functions/powiadomienia-push` (deploy z `verify_jwt = false`; klucze VAPID
+generuje sama przy pierwszym wywołaniu i trzyma w `push_klucze`, dostęp tylko service_role).
+Obsługa `push` / `notificationclick` w `src/pwa/sw.js`.
