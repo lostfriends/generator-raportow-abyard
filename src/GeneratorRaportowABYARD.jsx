@@ -8304,15 +8304,6 @@ function narPdfInformacje(x) {
   linia("PM", x.pmowie.join(", ") || "—");
   linia("Stan", x.karta.stan);
   if (x.wstrzymana) st.push({ text: "INWESTYCJA WSTRZYMANA", font: "Mono", fontSize: 7.5, color: zoltyDeep, margin: [0, 0, 0, 2] });
-  if (x.karta.pilne_zaplata) {
-    st.push({ table: { widths: [2, "*"], body: [[
-      { text: "", fillColor: czerwony, border: [false, false, false, false] },
-      { stack: [
-        { text: NAR_PILNE.toUpperCase(), font: "Mono", fontSize: 7, color: czerwony, characterSpacing: 0.4, margin: [0, 0, 0, 2] },
-        ...x.karta.pilne_zaplata.split("\n").filter((l) => l.trim()).map((l) => ({ text: l, bold: true, color: czerwony })),
-      ], fillColor: "#FBECEA", margin: [6, 4, 6, 4], border: [false, false, false, false] },
-    ]] }, layout: "noBorders", margin: [0, 4, 0, 2] });
-  }
 
   // Dane z generatora (raporty / wpływy) — w notatce oznaczone jako automatyczne.
   const auto = [];
@@ -8340,6 +8331,15 @@ function narPdfInformacje(x) {
     for (const w of x.wpisy) {
       st.push({ text: [w.data ? `${fmtPL(w.data)} – ` : "", w.tresc], bold: w.nowy, margin: [0, 0, 0, 1] });
     }
+  }
+  if (x.karta.pilne_zaplata) {
+    st.push({ table: { widths: [2, "*"], body: [[
+      { text: "", fillColor: czerwony, border: [false, false, false, false] },
+      { stack: [
+        { text: NAR_PILNE.toUpperCase(), font: "Mono", fontSize: 7, color: czerwony, characterSpacing: 0.4, margin: [0, 0, 0, 2] },
+        ...x.karta.pilne_zaplata.split("\n").filter((l) => l.trim()).map((l) => ({ text: l, bold: true, color: czerwony })),
+      ], fillColor: "#FBECEA", margin: [6, 4, 6, 4], border: [false, false, false, false] },
+    ]] }, layout: "noBorders", margin: [0, 4, 0, 2] });
   }
   blok("Kontraktowanie", x.karta.kontraktowanie);
   blok("Uwagi", x.karta.uwagi);
@@ -8470,10 +8470,13 @@ async function narPobierzPdf(notatka, { robocza }) {
 /* ---------- Komponenty ---------- */
 
 // Czerwony pasek „Pilne do zapłaty” (karta, tryb narady).
-function NarPilne({ tekst, duzy }) {
+function NarPilne({ tekst, duzy, akcja }) {
   return (
-    <div style={{ background: "#FBECEA", borderLeft: `4px solid ${C.czerwony}`, padding: duzy ? "12px 18px" : "9px 16px", borderBottom: duzy ? "none" : `1px solid ${C.linia}`, borderRadius: duzy ? 8 : 0 }}>
-      <div style={{ fontFamily: C.mono, fontSize: duzy ? 11 : 9.5, letterSpacing: "0.1em", textTransform: "uppercase", color: C.czerwony, marginBottom: 3 }}>● {NAR_PILNE}</div>
+    <div style={{ background: "#FBECEA", borderLeft: `4px solid ${C.czerwony}`, padding: duzy ? "12px 18px" : "9px 14px", borderRadius: duzy ? 8 : 6 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 3 }}>
+        <span style={{ fontFamily: C.mono, fontSize: duzy ? 11 : 9.5, letterSpacing: "0.1em", textTransform: "uppercase", color: C.czerwony }}>● {NAR_PILNE}</span>
+        {akcja}
+      </div>
       <div style={{ whiteSpace: "pre-wrap", fontWeight: 700, color: C.czerwony, fontSize: duzy ? 17 : 13.5, lineHeight: 1.4 }}>{tekst}</div>
     </div>
   );
@@ -8596,11 +8599,17 @@ function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, onZapiszKarte, onDod
   const [edycja, setEdycja] = React.useState(null);
   const [nowy, setNowy] = React.useState({ data: dzisPL(), tresc: "" });
   const [zapis, setZapis] = React.useState(false);
+  const [pilne, setPilne] = React.useState(null); // null = podgląd, tekst = edycja
   const mozeZmienicWpis = (w) => jestAdmin || (w.autor === mojeId && w.nowy);
 
   async function zapiszKarte() {
     setZapis(true);
-    try { if (await onZapiszKarte(x, edycja)) setEdycja(null); } finally { setZapis(false); }
+    const { pilne_zaplata, ...pola } = edycja;
+    try { if (await onZapiszKarte(x, pola)) setEdycja(null); } finally { setZapis(false); }
+  }
+  async function zapiszPilne() {
+    setZapis(true);
+    try { if (await onZapiszKarte(x, { pilne_zaplata: pilne.trim() })) setPilne(null); } finally { setZapis(false); }
   }
   async function dodaj() {
     if (!nowy.tresc.trim()) return;
@@ -8629,7 +8638,6 @@ function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, onZapiszKarte, onDod
       <div style={{ padding: "12px 16px", background: C.zoltyJasny, borderBottom: `1px solid ${C.linia}` }}>
         <NarAuto x={x} />
       </div>
-      {x.karta.pilne_zaplata && !edycja && <NarPilne tekst={x.karta.pilne_zaplata} />}
 
       <div className="nar-siatka" style={{ display: "grid", gridTemplateColumns: "minmax(0, 5fr) minmax(0, 6fr)", gap: 0 }}>
         <div style={{ padding: "14px 16px", borderRight: `1px solid ${C.linia}` }}>
@@ -8652,12 +8660,10 @@ function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, onZapiszKarte, onDod
                     <input type="number" value={edycja.kolejnosc} onChange={(e) => setEdycja({ ...edycja, kolejnosc: e.target.value })} style={inp} /></label>
                 </div>
               )}
-              {NAR_POLA.map(([k, et, wiele]) => (
-                <label key={k}><span style={{ ...lbl, ...(k === "pilne_zaplata" ? { color: C.czerwony } : {}) }}>{et}</span>
+              {NAR_POLA.filter(([k]) => k !== "pilne_zaplata").map(([k, et, wiele]) => (
+                <label key={k}><span style={lbl}>{et}</span>
                   {wiele
-                    ? <textarea value={edycja[k]} onChange={(e) => setEdycja({ ...edycja, [k]: e.target.value })}
-                        placeholder={k === "pilne_zaplata" ? "Np. FV 12/2026 KASTALBLECH 45 000 zł netto, termin 18.12 – bez płatności wstrzymują dostawę konstrukcji. Puste = nic pilnego." : undefined}
-                        style={{ ...ta, minHeight: k === "kontraktowanie" || k === "uwagi" ? 110 : 60, fontSize: 13, ...(k === "pilne_zaplata" ? { borderColor: C.czerwony } : {}) }} />
+                    ? <textarea value={edycja[k]} onChange={(e) => setEdycja({ ...edycja, [k]: e.target.value })} style={{ ...ta, minHeight: k === "kontraktowanie" || k === "uwagi" ? 110 : 60, fontSize: 13 }} />
                     : <input value={edycja[k]} onChange={(e) => setEdycja({ ...edycja, [k]: e.target.value })} style={{ ...inp, fontSize: 13 }} />}
                 </label>
               ))}
@@ -8693,6 +8699,24 @@ function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, onZapiszKarte, onDod
                 style={{ ...inp, flex: 1, minWidth: 200, minHeight: 58, fontSize: 13, resize: "vertical" }} />
               <button style={{ ...btnPrimary, padding: "9px 16px" }} disabled={zapis || !nowy.tresc.trim()} onClick={dodaj}>+ Dodaj wpis</button>
             </div>
+          )}
+          {pilne != null ? (
+            <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+              <span style={{ ...lbl, color: C.czerwony }}>{NAR_PILNE}</span>
+              <textarea value={pilne} autoFocus onChange={(e) => setPilne(e.target.value)}
+                placeholder="Np. FV 12/2026 KASTALBLECH 45 000 zł netto, termin 18.12 – bez płatności wstrzymują dostawę konstrukcji. Puste = nic pilnego."
+                style={{ ...ta, minHeight: 70, fontSize: 13, borderColor: C.czerwony }} />
+              <div style={{ display: "flex", gap: 8 }}>
+                <button style={btnPrimary} disabled={zapis} onClick={zapiszPilne}>Zapisz</button>
+                <button style={btnGhost} onClick={() => setPilne(null)}>Anuluj</button>
+              </div>
+            </div>
+          ) : x.karta.pilne_zaplata ? (
+            <div style={{ marginTop: 12 }}>
+              <NarPilne tekst={x.karta.pilne_zaplata} akcja={mozeEdytowac && <button style={{ ...miniBtn, fontSize: 11 }} onClick={() => setPilne(x.karta.pilne_zaplata)}>✎ Zmień</button>} />
+            </div>
+          ) : mozeEdytowac && (
+            <button style={{ ...miniBtn, marginTop: 10, color: C.czerwony, borderColor: "#E8A79F" }} onClick={() => setPilne("")}>+ Pilne do zapłaty</button>
           )}
           {x.raport && (x.raport.podsumowanie || x.raport.opoznienia) && (
             <details style={{ marginTop: 12, fontSize: 13 }}>
@@ -8850,11 +8874,11 @@ function TrybNarady({ notatka, onZamknij, onOdswiez }) {
                 </div>
               </div>
               <div style={{ background: C.zoltyJasny, borderRadius: 8, padding: "14px 18px", marginBottom: 18 }}><NarAuto x={s.x} duzy /></div>
-              {s.x.karta.pilne_zaplata && <div style={{ marginBottom: 18 }}><NarPilne tekst={s.x.karta.pilne_zaplata} duzy /></div>}
               <div className="nar-siatka" style={{ display: "grid", gridTemplateColumns: "minmax(0, 7fr) minmax(0, 4fr)", gap: 30 }}>
                 <div>
                   <div style={etyk}>Zaawansowanie / stan</div>
                   <NarWpisy key={s.x.projekt_id} wpisy={s.x.wpisy} duzy pokazStarsze={3} />
+                  {s.x.karta.pilne_zaplata && <div style={{ marginTop: 16 }}><NarPilne tekst={s.x.karta.pilne_zaplata} duzy /></div>}
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 16, fontSize: 16, lineHeight: 1.45 }}>
                   {[["stan", "Stan"], ["kontrakt", "Kontrakt"], ["kontrakt_mab", "Kontrakt MAB / Abyard"], ["terminy", "Uwagi do terminów"], ["kontraktowanie", "Kontraktowanie"], ["uwagi", "Uwagi"]].map(([k, et]) => s.x.karta[k] ? (

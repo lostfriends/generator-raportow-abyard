@@ -181,8 +181,9 @@ Zakładka **„Narada”** (Admin i PM) zastępuje plik „NOTATKA ABYARD PREF.d
 | nazwa inwestycji, PM, „Kto prowadzi” | generator (`projekty`, `przypisania`) |
 | rozpoczęcie / zakończenie, % zaawansowania, status terminu, podsumowanie i opóźnienia | ostatni raport z budowy |
 | wpływy: podział wartości kontraktu (wpłynęło / FV do zapłaty / prognozy PM / bez transz), FV po terminie, najbliższy wpływ, **stan prognoz** | moduł Wpływy od kontrahentów |
-| opis, inwestor, kontrakt, kontrakt MAB/Abyard, stan, uwagi do terminów, pilne do zapłaty, kontraktowanie, uwagi, opiekun klienta | karta inwestycji — PM (`narada_karty`) |
+| opis, inwestor, kontrakt, kontrakt MAB/Abyard, stan, uwagi do terminów, kontraktowanie, uwagi, opiekun klienta | karta inwestycji — PM (`narada_karty`) |
 | zaawansowanie / stan | datowane wpisy PM (`narada_wpisy`) |
+| pilne do zapłaty | PM, pod wpisami (`narada_karty.pilne_zaplata`) |
 | numer, data, uczestnicy, do wiadomości | nagłówek narady — Admin (`narady`) |
 
 Cykl: Admin klika „Rozpocznij naradę nr N/RRRR” (numer kolejny w roku, data = najbliższa środa,
@@ -193,8 +194,9 @@ na dzień” pokazuje datę ostatniej zmiany każdego PM. **▶ Tryb narady** to
 jedna inwestycja na slajd (← / →, Esc), dane odświeżane co minutę. „Zamknij naradę i zapisz notatkę”
 zapisuje migawkę (`narady.migawka`) i pobiera PDF. PDF każdej zamkniętej narady jest w „Archiwum narad”.
 
-„Pilne do zapłaty – warunkuje dalszą realizację prac” (pole karty, PM przez „Edytuj”): niepuste pole
-daje czerwony pasek na karcie i na slajdzie inwestycji, listę na slajdzie otwarcia, zestawienie na ekranie
+„Pilne do zapłaty – warunkuje dalszą realizację prac” (PM: przycisk „+ Pilne do zapłaty” pod
+„Zaawansowanie / stan”, zmiana „✎ Zmień”): niepuste pole daje czerwony pasek pod wpisami na karcie
+i na slajdzie inwestycji, w PDF blok pod wpisami, listę na slajdzie otwarcia, zestawienie na ekranie
 notatki i sekcję „Pilne do zapłaty” w PDF. Puste = nic pilnego. Kolumna: `narada_karty.pilne_zaplata`.
 
 Wpisy są ułożone chronologicznie wg daty zdarzenia: pole „data”, a w wpisach z importu .docx (bez daty)
