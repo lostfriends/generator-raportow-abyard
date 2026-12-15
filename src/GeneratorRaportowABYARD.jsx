@@ -8320,7 +8320,7 @@ function narPdfInformacje(x) {
     auto.push({ text: "Brak raportu z budowy w generatorze.", italics: true, color: szary });
   }
   if (x.wplywy) auto.push({ text: [{ text: "Wpływy: ", bold: true }, ...narWplywyCzesci(x.wplywy).flatMap((c, k) => [k > 0 ? " · " : "", c.alarm ? { text: c.t, color: czerwony, bold: true } : c.ok ? { text: c.t, color: PDF_KOL.zielony, bold: true } : c.t])] });
-  st.push({ table: { widths: [2, "*"], body: [[
+  st.push({ unbreakable: true, table: { widths: [2, "*"], body: [[
     { text: "", fillColor: PDF_KOL.zolty, border: [false, false, false, false] },
     { stack: auto, fontSize: 8.5, fillColor: "#FFF8EC", margin: [6, 4, 6, 4], border: [false, false, false, false] },
   ]] }, layout: "noBorders", margin: [0, 4, 0, 4] });
@@ -8400,13 +8400,12 @@ function narDocDefinition(n, { robocza }) {
       { text: `Prognozy uzupełnione: ${prog.ok.length} z ${prog.zKontr.length} kontraktów`, bold: true, color: prog.doUzup.length ? czerwony : zielony },
       prog.fvPo.length ? { text: ` · FV po terminie: ${prog.fvPo.length} ${odmiana(prog.fvPo.length, ["kontrakt", "kontrakty", "kontraktów"])}, ${wplZl(prog.fvPo.reduce((a, x) => a + x.wplywy.fvPoTermKwota, 0))} zł brutto`, color: czerwony } : "",
     ], fontSize: 9, margin: [0, 0, 0, 6] });
-    content.push({ table: { headerRows: 1, widths: ["*", 92, 78, 70, 82, 128], body: [
-      [thS("INWESTYCJA"), thS("PM"), thS("WPŁYNĘŁO"), thS("FV PO TERM."), thS("NAJBLIŻSZY WPŁYW"), thS("PROGNOZY")],
+    content.push({ table: { headerRows: 1, dontBreakRows: true, widths: ["*", 66, 50, 66, 130], body: [
+      [thS("INWESTYCJA / PM"), thS("WPŁYNĘŁO"), thS("FV PO TERM."), thS("NAJBLIŻSZY WPŁYW"), thS("PROGNOZY")],
       ...[...prog.doUzup, ...prog.ok].map((x) => {
         const w = x.wplywy;
         return [
-          { text: x.nazwa, bold: true },
-          { text: x.pmowie.join(", ") || "—", color: x.pmowie.length ? ink : czerwony },
+          { stack: [{ text: x.nazwa, bold: true }, { text: x.pmowie.join(", ") || "brak PM", fontSize: 7.5, color: x.pmowie.length ? szary : czerwony, margin: [0, 1, 0, 0] }] },
           { text: `${wplZl(w.zaplacono)} (${Math.round((w.procZaplacono || 0) * 100)}%)`, alignment: "right" },
           { text: w.fvPoTermLiczba ? wplZl(w.fvPoTermKwota) : "—", alignment: "right", color: w.fvPoTermLiczba ? czerwony : ink, bold: !!w.fvPoTermLiczba },
           { text: w.najblizszy ? `${fmtPL(w.najblizszy.data)}\n${wplZl(w.najblizszy.kwota)} (${w.najblizszy.fv ? "FV" : "progn."})` : "—" },
@@ -8421,12 +8420,12 @@ function narDocDefinition(n, { robocza }) {
   for (const s of n.segmenty) {
     if (!s.pozycje.length) continue;
     content.push(sekcja(`Inwestycje ${s.kod}`));
-    content.push({ table: { headerRows: 1, widths: [22, 108, "*"], body: [
+    content.push({ table: { headerRows: 1, widths: [20, 118, "*"], body: [
       [thS("LP"), thS("NAZWA PROJEKTU"), thS("INFORMACJE")],
       ...s.pozycje.map((x, i) => [
         { text: String(i + 1), alignment: "center", bold: true },
         { stack: [
-          { text: x.nazwa, bold: true },
+          { text: x.nazwa.replace(/_/g, "_\u200B"), bold: true, fontSize: 9 },
           ...(x.karta.inwestor ? [{ text: x.karta.inwestor, fontSize: 8, color: szary, margin: [0, 2, 0, 0] }] : []),
           { text: x.aktualna ? `aktualizacja ${fmtPL(narDzienPL(x.aktualizacja))}` : "bez aktualizacji od poprzedniej narady", font: "Mono", fontSize: 6.5, color: x.aktualna ? zielony : czerwony, margin: [0, 4, 0, 0] },
         ] },
