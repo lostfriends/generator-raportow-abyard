@@ -256,3 +256,6 @@ alter table public.narada_karty add column if not exists terminy text;
 alter function public.narada_znacznik() set search_path = public;
 alter function public.narada_karty_straznik() set search_path = public;
 alter function public.narada_wpisy_straznik() set search_path = public;
+
+-- Pilne do zapłaty – warunkuje dalszą realizację prac (PM, karta inwestycji).
+alter table public.narada_karty add column if not exists pilne_zaplata text;

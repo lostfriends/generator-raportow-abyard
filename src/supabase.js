@@ -1095,7 +1095,7 @@ export async function daneNarady() {
   return { narady, karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty };
 }
 
-const POLA_KARTY = ["segment", "kolejnosc", "opis", "inwestor", "kontrakt", "kontrakt_mab", "opiekun", "stan", "terminy", "kontraktowanie", "uwagi"];
+const POLA_KARTY = ["segment", "kolejnosc", "opis", "inwestor", "kontrakt", "kontrakt_mab", "opiekun", "stan", "terminy", "pilne_zaplata", "kontraktowanie", "uwagi"];
 
 // Zapis karty inwestycji (upsert po projekt_id). Puste teksty -> null.
 // Segment i kolejność wysyła tylko admin (dla PM baza i tak by je odrzuciła).
