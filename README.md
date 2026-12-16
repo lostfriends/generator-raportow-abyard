@@ -217,8 +217,9 @@ Wpisy są ułożone chronologicznie wg daty zdarzenia: pole „data”, a w wpis
 pierwsza data z treści; przy równej dacie decyduje kolejność dodania.
 
 „Wpływy — stan prognoz” (zestawienie na ekranie notatki i tabela w PDF; w trybie narady stan prognoz jest na slajdzie każdej inwestycji): prognozy kontraktu są
-**uzupełnione**, gdy każda niezapłacona transza ma datę płatności, żadna prognoza PM (transza bez FV)
-nie ma daty w przeszłości, transze pokrywają całą wartość kontraktu i jest zaplanowany najbliższy wpływ.
+**uzupełnione**, gdy jest prognoza najbliższej wpłaty (niezapłacona transza z datą od dziś) i żadna
+prognoza PM (transza bez FV) nie ma daty w przeszłości. Dalsze transze mogą być bez daty i nie muszą
+pokrywać całej wartości kontraktu (odległych terminów nie da się przewidzieć co do dnia).
 FV po terminie (zaległość klienta) pokazywane jest osobno. PM widzi w banerze swoje kontrakty do uzupełnienia.
 
 Uprawnienia (pilnuje baza, RLS + triggery): PM edytuje karty i dodaje wpisy tylko w inwestycjach,

@@ -7243,7 +7243,7 @@ function wplKontraktAktywny(k, projMap) {
 // Alerty — tylko kontrakty aktywne, tylko dwa rodzaje:
 //   „po terminie”   — niezapłacona transza z datą płatności w przeszłości,
 //   „brak prognozy” — brak najbliższego planowanego wpływu (żadnej niezapłaconej transzy
-//                     z datą od dziś, a z wartości kontraktu coś zostało) albo transza bez daty.
+//                     z datą od dziś, a zostały transze bez daty albo niepokryta wartość).
 function wplAlertyKontraktu(k, dzis, projMap) {
   const w = { poTerminie: {}, liczbaPoTerminie: 0, brakPrognozy: null, niepelne: null, liczba: 0 };
   if (!wplKontraktAktywny(k, projMap)) return w;
@@ -7258,8 +7258,8 @@ function wplAlertyKontraktu(k, dzis, projMap) {
   }
   const ps = wplPodsumowanieKontraktu(k);
   const niepokryte = ps.wartBrutto > 0 ? ps.wartBrutto - zaplacono - otwarte : 0;
-  if (bezDaty > 0) w.brakPrognozy = `${bezDaty} ${bezDaty === 1 ? "transza nie ma" : "transze nie mają"} daty płatności — PM: wpisz prognozowaną datę`;
-  else if (!maPrzyszla && niepokryte > 1) w.brakPrognozy = `Brak prognozy najbliższego wpływu — PM: dodaj transzę`;
+  // Wymagana jest tylko prognoza najbliższej wpłaty; dalsze transze mogą być bez daty.
+  if (!maPrzyszla && (bezDaty > 0 || niepokryte > 1)) w.brakPrognozy = `Brak prognozy najbliższego wpływu — PM: ${bezDaty > 0 ? "wpisz datę najbliższej transzy" : "dodaj transzę z datą"}`;
   // Transze (zapłacone + faktury + prognozy) muszą pokrywać całą wartość kontraktu.
   if (niepokryte > 1) w.niepelne = `Transze pokrywają ${Math.floor((1 - niepokryte / ps.wartBrutto) * 100)}% wartości kontraktu — brakuje ${wplZl(niepokryte)} zł brutto. PM: rozpisz brakującą kwotę na transze (prognozy z datą).`;
   w.liczba = w.liczbaPoTerminie + (w.brakPrognozy ? 1 : 0) + (w.niepelne ? 1 : 0);
@@ -8128,12 +8128,13 @@ function narNajblizszaSroda(dzis) {
 //   { brakKontraktu }    — inwestycja nie ma kontraktu w module Wpływy,
 //   w pozostałych razach podział wartości kontraktu na: wpłynęło / FV do zapłaty /
 //   prognozy PM / bez transz oraz ocena, czy prognozy są uzupełnione.
-// Prognozy są „kompletne”, gdy (te same reguły co alerty modułu Wpływy):
-//   – każda niezapłacona transza ma datę płatności,
-//   – transze pokrywają całą wartość kontraktu,
-//   – jest najbliższy planowany wpływ (gdy z wartości coś zostało),
+// Prognozy są „uzupełnione”, gdy jest prognoza NAJBLIŻSZEJ wpłaty:
+//   – jest niezapłacona transza z datą od dziś (gdy z wartości kontraktu coś zostało
+//     albo są transze bez daty),
 //   – żadna prognoza PM (transza bez FV) nie ma daty w przeszłości — przeterminowana
 //     prognoza to prognoza do aktualizacji, a nie zaległość klienta.
+// Dalszych transz nie wymagamy z datą ani nie sprawdzamy pokrycia całej wartości —
+// odległych terminów nie da się rzetelnie przewidzieć co do dnia.
 function narWplywy(k, dzis) {
   if (k === undefined) return null;
   if (!k) return { brakKontraktu: true };
@@ -8158,10 +8159,8 @@ function narWplywy(k, dzis) {
   const rozliczony = !!k.rozliczony;
   const braki = [];
   if (!rozliczony) {
-    if (bezDaty) braki.push(`${bezDaty} ${odmiana(bezDaty, ["transza", "transze", "transz"])} bez daty płatności`);
     if (progPoTermLiczba) braki.push(`${progPoTermLiczba} ${odmiana(progPoTermLiczba, ["prognoza przeterminowana", "prognozy przeterminowane", "prognoz przeterminowanych"])} (${wplZl(progPoTermKwota)} zł)`);
-    if (bezTranszy > 1) braki.push(`transze pokrywają ${Math.floor((1 - bezTranszy / ps.wartBrutto) * 100)}% wartości — brakuje ${wplZl(bezTranszy)} zł`);
-    if (!maPrzyszla && !bezDaty && bezTranszy > 1) braki.push("brak prognozy najbliższego wpływu");
+    if (!maPrzyszla && (bezDaty || bezTranszy > 1)) braki.push("brak prognozy najbliższego wpływu (transza z datą)");
   }
   return {
     wartBrutto: ps.wartBrutto, zaplacono: ps.zaplacono, procZaplacono: ps.procZaplacono,
@@ -8506,7 +8505,7 @@ function narDocDefinition(n, { robocza }) {
       }),
     ] }, layout: siatka, fontSize: 8 });
     if (prog.bezKontraktu.length) content.push({ text: `Bez kontraktu w module Wpływy: ${prog.bezKontraktu.map((x) => x.nazwa).join(", ")}.`, fontSize: 7.5, color: szary, margin: [0, 4, 0, 0] });
-    content.push({ text: "Kwoty brutto w zł. Prognozy uzupełnione = każda niezapłacona transza ma aktualną datę płatności, a transze pokrywają całą wartość kontraktu.", fontSize: 7, color: szary2, margin: [0, 2, 0, 0] });
+    content.push({ text: "Kwoty brutto w zł. Prognozy uzupełnione = jest prognoza najbliższej wpłaty (transza z datą od dnia narady) i żadna prognoza nie jest przeterminowana.", fontSize: 7, color: szary2, margin: [0, 2, 0, 0] });
   }
 
   for (const s of n.segmenty) {
