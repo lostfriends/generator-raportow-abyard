@@ -199,6 +199,10 @@ zapisuje migawkę (`narady.migawka`) i pobiera PDF. PDF każdej zamkniętej nara
 i na slajdzie inwestycji, w PDF blok pod wpisami, listę na slajdzie otwarcia, zestawienie na ekranie
 notatki i sekcję „Pilne do zapłaty” w PDF. Puste = nic pilnego. Kolumna: `narada_karty.pilne_zaplata`.
 
+Odświeżanie: zakładka Narada (także tryb narady) odświeża się na żywo — każda zmiana karty, wpisu,
+ustalenia, nagłówka/obecności lub wpływów u kogokolwiek przeładowuje dane po ok. 0,7 s (Supabase Realtime,
+publikacja `supabase_realtime`). Zapasowo tryb narady odświeża się co 20 s, a ekran — po powrocie do karty.
+
 Lista obecności (admin, otwarta narada): przy nazwiskach z pola „Uczestnicy” są pola wyboru — na slajdzie
 otwarcia w trybie narady i w nagłówku notatki; „Zaznacz wszystkich” i „+ Dopisz osobę” (osoba dopisana
 tylko do tej narady, kolejna narada kopiuje jedynie stałe „Uczestnicy”). W PDF zamiast listy uczestników:

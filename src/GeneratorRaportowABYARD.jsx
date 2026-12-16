@@ -89,6 +89,7 @@ import {
   otworzPonownieNarade,
   migawkaNarady,
   historiaNarady,
+  subskrybujNarade,
   dodajUstalenieNarady,
   zmienUstalenieNarady,
   usunUstalenieNarady,
@@ -8133,7 +8134,7 @@ const NAR_POLA = [
   ["uwagi", "Uwagi", true],
   ["opiekun", "Opiekun klienta", false],
 ];
-const NAR_ODSWIEZANIE_MS = 60000; // tryb narady: dane odświeżane co minutę (PM dopisują w trakcie)
+const NAR_ODSWIEZANIE_MS = 20000; // tryb narady: zapasowe odświeżanie co 20 s (główne — na żywo, Realtime)
 
 const narTs = (ts) => (ts ? new Date(ts).getTime() : 0);
 const narDzienPL = (ts) => (ts ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Warsaw" }).format(new Date(ts)) : "");
@@ -9308,6 +9309,17 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   }, []);
   React.useEffect(() => { wczytaj(); }, [wczytaj]);
   const odswiezCicho = React.useCallback(() => wczytaj({ cicho: true }), [wczytaj]);
+  // Na żywo: każda zmiana w naradzie / wpływach (od kogokolwiek) przeładowuje dane po ~0,7 s
+  // (seria zmian = jedno przeładowanie). Po powrocie do karty/aplikacji — też odświeżenie,
+  // bo telefon w tle zrywa połączenie.
+  React.useEffect(() => {
+    let t = null;
+    const zaplanuj = () => { clearTimeout(t); t = setTimeout(odswiezCicho, 700); };
+    const off = subskrybujNarade(zaplanuj);
+    const widocznosc = () => { if (document.visibilityState === "visible") zaplanuj(); };
+    document.addEventListener("visibilitychange", widocznosc);
+    return () => { clearTimeout(t); off(); document.removeEventListener("visibilitychange", widocznosc); };
+  }, [odswiezCicho]);
 
   const narady = dane?.narady || [];
   const otwarta = narady.find((n) => !n.zamknieta) || null;

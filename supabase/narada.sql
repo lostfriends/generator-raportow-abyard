@@ -350,3 +350,20 @@ revoke all on function public.narada_ustalenia_straznik() from public, anon, aut
 -- ---------------------------------------------------------------------------
 alter table public.narady add column if not exists obecni text[];
 alter table public.narady add column if not exists dopisani text[] not null default '{}';
+
+-- ---------------------------------------------------------------------------
+-- 7. Odświeżanie na żywo (Supabase Realtime) — zakładka Narada nasłuchuje zmian
+--    w tych tabelach (RLS obowiązuje także dla zdarzeń).
+-- ---------------------------------------------------------------------------
+do $$
+declare t text;
+begin
+  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    create publication supabase_realtime;
+  end if;
+  foreach t in array array['narady','narada_karty','narada_wpisy','narada_ustalenia','wplywy_kontrakty','wplywy_pozycje'] loop
+    if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename=t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;

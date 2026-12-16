@@ -1181,6 +1181,17 @@ export async function migawkaNarady(id) {
 }
 
 // Historia zmian karty i wpisów jednej inwestycji (najnowsze na górze).
+// Zmiany na żywo (Supabase Realtime): narada, karty, wpisy, ustalenia i wpływy.
+// RLS obowiązuje — każdy dostaje tylko zdarzenia z wierszy, które może czytać.
+// Zwraca funkcję odpinającą subskrypcję.
+const NARADA_TABELE_RT = ["narady", "narada_karty", "narada_wpisy", "narada_ustalenia", "wplywy_kontrakty", "wplywy_pozycje"];
+export function subskrybujNarade(onZmiana) {
+  const ch = supabase.channel(`narada-${Math.random().toString(36).slice(2)}`);
+  for (const t of NARADA_TABELE_RT) ch.on("postgres_changes", { event: "*", schema: "public", table: t }, () => onZmiana(t));
+  ch.subscribe();
+  return () => { supabase.removeChannel(ch); };
+}
+
 export async function historiaNarady(projektId) {
   const { data, error } = await supabase.from("narada_historia")
     .select("*").eq("projekt_id", projektId)
