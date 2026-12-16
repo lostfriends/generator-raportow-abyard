@@ -5,12 +5,15 @@
 //   GET  ?klucz=1                      -> { klucz } publiczny klucz VAPID (dla aplikacji)
 //   POST { pozycja_id }                -> trigger wplywy_push_zaplata (pg_net) po
 //                                         ustawieniu „Zapłacono: TAK”
+//   POST { nowe_konto }                -> trigger uzytkownicy_push_nowe_konto (pg_net) po
+//                                         rejestracji (profil z rolą „oczekuje”) — do adminów
 //   POST { test: true } + Authorization: Bearer <JWT użytkownika>
 //                                      -> powiadomienie testowe na urządzenia tej osoby
 //
 //  Deploy z verify_jwt = false: trigger w bazie nie ma JWT. Bezpieczeństwo nie
 //  opiera się na tajemnicy wywołania — funkcja sama sprawdza w bazie, że transza
-//  jest zapłacona i że nie było jeszcze o niej powiadomienia (push_wyslane), więc
+//  jest zapłacona (konto czeka na rolę i powstało niedawno) i że nie było jeszcze
+//  o tym powiadomienia (push_wyslane / push_nowe_konta), więc
 //  obce wywołanie może co najwyżej wysłać to, co i tak by poszło, i tylko raz.
 //
 //  Klucze VAPID: generowane przy pierwszym wywołaniu, w tabeli push_klucze
@@ -113,6 +116,25 @@ async function zaplata(pozycjaId: string) {
   return { odbiorcy: odb.size, ...wynik };
 }
 
+async function noweKonto(id: string) {
+  const { data: u, error } = await supa.from("uzytkownicy").select("id, email, imie_nazwisko, rola, utworzono").eq("id", id).maybeSingle();
+  if (error) throw error;
+  if (!u || u.rola !== "oczekuje") return { pominieto: "konto nie czeka na rolę" };
+  if (Date.now() - new Date(u.utworzono).getTime() > 3600_000) return { pominieto: "konto starsze niż godzina" };
+  const { data: rez } = await supa.from("push_nowe_konta").upsert({ uzytkownik: u.id }, { onConflict: "uzytkownik", ignoreDuplicates: true }).select("uzytkownik");
+  if (!rez || !rez.length) return { pominieto: "już wysłane" };
+  const { data: adm } = await supa.from("uzytkownicy").select("id").eq("rola", "admin");
+  const odb = (adm || []).map((x) => x.id);
+  const wynik = await wyslij(odb, {
+    tytul: "Nowe konto czeka na nadanie roli",
+    tekst: [u.imie_nazwisko, u.email].filter(Boolean).join(" · ") + " — nadaj rolę w Panelu admina",
+    url: "/?widok=admin",
+    tag: `konto-${u.id}`,
+  });
+  await supa.from("push_nowe_konta").update({ odbiorcy: odb.length, urzadzenia: wynik.urzadzenia }).eq("uzytkownik", u.id);
+  return { odbiorcy: odb.length, ...wynik };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
@@ -132,6 +154,7 @@ Deno.serve(async (req) => {
       });
       return json(w);
     }
+    if (typeof body.nowe_konto === "string" && /^[0-9a-f-]{36}$/i.test(body.nowe_konto)) return json(await noweKonto(body.nowe_konto));
     if (typeof body.pozycja_id === "string" && /^[0-9a-f-]{36}$/i.test(body.pozycja_id)) return json(await zaplata(body.pozycja_id));
     return json({ blad: "Brak pozycja_id" }, 400);
   } catch (e) {

@@ -1873,11 +1873,12 @@ const TOKEN_PUBLICZNY = (() => {
 
 export default function GeneratorRaportowABYARD() {
   const [form, setForm] = useState({ ...PUSTY_RAPORT, dataOpracowania: dzisISO() });
-  // ?widok=wplywy — wejście z powiadomienia o wpłacie.
+  // ?widok=wplywy — wejście z powiadomienia o wpłacie; ?widok=admin — o nowym koncie
+  // (panel i tak otwiera się tylko adminowi).
   const [widok, setWidok] = useState(() => {
     const w = new URLSearchParams(window.location.search).get("widok");
     if (w) window.history.replaceState(null, "", window.location.pathname);
-    return w === "wplywy" ? "wplywy" : "form";
+    return w === "wplywy" || w === "admin" ? w : "form";
   }); // form | preview | archiwum
   const [projekty, setProjekty] = useState([]); // [{id, nazwa}] — z bazy
   const [zapisywanie, setZapisywanie] = useState(false);

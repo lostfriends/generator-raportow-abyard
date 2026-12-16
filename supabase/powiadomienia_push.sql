@@ -101,3 +101,35 @@ drop trigger if exists wplywy_push_zaplata on public.wplywy_pozycje;
 create trigger wplywy_push_zaplata after insert or update of status_zaplaty on public.wplywy_pozycje
   for each row execute function public.wplywy_push_zaplata();
 revoke all on function public.wplywy_push_zaplata() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Nowe konto (rejestracja → profil „oczekuje”) → powiadomienie do adminów.
+-- push_nowe_konta: jedno powiadomienie na konto (rezerwacja w Edge Function).
+-- ---------------------------------------------------------------------------
+create table if not exists public.push_nowe_konta (
+  uzytkownik  uuid primary key references public.uzytkownicy(id) on delete cascade,
+  wyslano     timestamptz not null default now(),
+  odbiorcy    integer,
+  urzadzenia  integer
+);
+alter table public.push_nowe_konta enable row level security;
+
+create or replace function public.uzytkownicy_push_nowe_konto()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.rola <> 'oczekuje' then return null; end if;
+  begin
+    perform net.http_post(
+      url     := 'https://fkhdahzreannrunlsphr.supabase.co/functions/v1/powiadomienia-push',
+      body    := jsonb_build_object('nowe_konto', new.id),
+      headers := '{"Content-Type": "application/json"}'::jsonb
+    );
+  exception when others then
+    raise warning 'push nowe konto: %', sqlerrm;   -- powiadomienie nigdy nie blokuje rejestracji
+  end;
+  return null;
+end $$;
+drop trigger if exists uzytkownicy_push_nowe_konto on public.uzytkownicy;
+create trigger uzytkownicy_push_nowe_konto after insert on public.uzytkownicy
+  for each row execute function public.uzytkownicy_push_nowe_konto();
+revoke all on function public.uzytkownicy_push_nowe_konto() from public, anon, authenticated;
