@@ -328,6 +328,9 @@ Kliknięcie otwiera zakładkę Wpływy (`/?widok=wplywy`).
   Powiadomienia wł.” ma „Wyślij test” i „Wyłącz na tym urządzeniu”.
 - **iPhone:** tylko w aplikacji dodanej do ekranu początkowego (iOS 16.4+), włączanej z ikony.
 - Import danych (SQL / skrypty) nie wysyła powiadomień.
+- **Nowe konto:** po rejestracji (profil z rolą „oczekuje”) admini dostają powiadomienie „Nowe konto czeka
+  na nadanie roli” z imieniem i e-mailem; kliknięcie otwiera Panel admina (`/?widok=admin`). Trigger
+  `uzytkownicy_push_nowe_konto`, jedno powiadomienie na konto (`push_nowe_konta`).
 
 Technicznie: `supabase/powiadomienia_push.sql` (subskrypcje, trigger `wplywy_push_zaplata` → pg_net)
 i Edge Function `supabase/functions/powiadomienia-push` (deploy z `verify_jwt = false`; klucze VAPID
