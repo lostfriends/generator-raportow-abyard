@@ -342,3 +342,11 @@ drop policy if exists nu_delete on public.narada_ustalenia;
 create policy nu_delete on public.narada_ustalenia for delete to authenticated
   using (public.jest_adminem() or (autor = auth.uid() and utworzono > public.narada_ostatnie_zamkniecie()));
 revoke all on function public.narada_ustalenia_straznik() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 6. Lista obecności (admin, otwarta narada). obecni = zaznaczeni (null =
+--    obecność niesprawdzona); dopisani = osoby dopisane tylko do tej narady
+--    (nie przechodzą na kolejną — ta kopiuje wyłącznie `uczestnicy`).
+-- ---------------------------------------------------------------------------
+alter table public.narady add column if not exists obecni text[];
+alter table public.narady add column if not exists dopisani text[] not null default '{}';

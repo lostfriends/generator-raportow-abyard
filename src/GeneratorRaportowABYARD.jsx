@@ -8346,6 +8346,7 @@ function narZloz(dane, naglowek, granica, dzis) {
     naglowek: {
       rok: naglowek.rok, numer: naglowek.numer, data: naglowek.data,
       uczestnicy: naglowek.uczestnicy || "", do_wiadomosci: naglowek.do_wiadomosci || "",
+      obecni: naglowek.obecni ?? null, dopisani: naglowek.dopisani || [],
     },
     granica: granica || null,
     wygenerowano: new Date().toISOString(),
@@ -8447,7 +8448,11 @@ function narDocDefinition(n, { robocza }) {
   content.push({ text: `Wygenerowano z generatora raportów ${wplDataCzas(n.wygenerowano)}${n.granica ? ` · pogrubiono wpisy dodane po poprzedniej naradzie (${wplDataCzas(n.granica)})` : ""}`, fontSize: 7.5, color: szary2, margin: [0, 0, 0, 10] });
 
   const dwieKol = [];
-  dwieKol.push({ stack: [{ text: "Uczestnicy:", bold: true }, { text: h.uczestnicy || "—", margin: [0, 2, 0, 0] }], width: "*" });
+  const obec = narObecnosc(h);
+  dwieKol.push(obec ? { stack: [
+    { text: `Obecni (${obec.obecni.length}):`, bold: true }, { text: obec.obecni.join(", ") || "—", margin: [0, 2, 0, 0] },
+    ...(obec.nieobecni.length ? [{ text: `Nieobecni (${obec.nieobecni.length}):`, bold: true, margin: [0, 5, 0, 0] }, { text: obec.nieobecni.join(", "), margin: [0, 2, 0, 0], color: szary }] : []),
+  ], width: "*" } : { stack: [{ text: "Uczestnicy:", bold: true }, { text: h.uczestnicy || "—", margin: [0, 2, 0, 0] }], width: "*" });
   dwieKol.push({ stack: [{ text: "Do wiadomości:", bold: true }, { text: (h.do_wiadomosci || "—").split("\n").filter(Boolean).join(", "), margin: [0, 2, 0, 0] }], width: 170 });
   content.push({ columns: dwieKol, columnGap: 18, fontSize: 9 });
 
@@ -8547,6 +8552,17 @@ function narDocDefinition(n, { robocza }) {
   };
 }
 
+// Lista obecności. `uczestnicy` to tekst (osoby po przecinku / w wierszach),
+// `obecni` = zaznaczeni (null — obecności jeszcze nie sprawdzano),
+// `dopisani` = osoby dopisane tylko do tej narady (nie przechodzą na kolejną).
+const narUczestnicy = (t) => (t || "").split(/[,\n;]/).map((x) => x.trim()).filter(Boolean);
+function narObecnosc(h) {
+  if (!Array.isArray(h.obecni)) return null;
+  const ob = new Set(h.obecni);
+  const wszyscy = [...narUczestnicy(h.uczestnicy), ...(h.dopisani || [])];
+  return { obecni: wszyscy.filter((o) => ob.has(o)), nieobecni: wszyscy.filter((o) => !ob.has(o)) };
+}
+
 async function narPobierzPdf(notatka, { robocza }) {
   const pdfMake = await zaladujPdfmake();
   const h = notatka.naglowek;
@@ -8554,6 +8570,85 @@ async function narPobierzPdf(notatka, { robocza }) {
 }
 
 /* ---------- Komponenty ---------- */
+
+// Uczestnicy z zaznaczaniem obecności i dopisywaniem osób (admin, otwarta narada).
+// Bez `onZapisz` — tylko odczyt.
+function NarObecnosc({ h, duzy, onZapisz }) {
+  const zH = () => ({ obecni: Array.isArray(h.obecni) ? h.obecni : null, dopisani: h.dopisani || [] });
+  const [st, setSt] = React.useState(zH);
+  const [nowa, setNowa] = React.useState(null);
+  const wToku = React.useRef(0);
+  const klucz = JSON.stringify([h.obecni, h.dopisani]);
+  React.useEffect(() => { if (wToku.current === 0) setSt(zH()); }, [klucz]); // eslint-disable-line
+  const lista = narUczestnicy(h.uczestnicy);
+  const fs = duzy ? 18 : 13.5;
+
+  if (!onZapisz) {
+    const ob = narObecnosc(h);
+    if (!ob) return <div style={{ fontSize: fs, lineHeight: 1.5 }}>{[h.uczestnicy, ...(h.dopisani || [])].filter(Boolean).join(", ") || "—"}</div>;
+    return (
+      <div style={{ fontSize: fs, lineHeight: 1.5 }}>
+        <div><strong>Obecni ({ob.obecni.length}):</strong> {ob.obecni.join(", ") || "—"}</div>
+        {ob.nieobecni.length > 0 && <div style={{ color: C.szary }}><strong>Nieobecni ({ob.nieobecni.length}):</strong> {ob.nieobecni.join(", ")}</div>}
+      </div>
+    );
+  }
+
+  const zapisz = async (nowy) => {
+    setSt(nowy); wToku.current += 1;
+    try { await onZapisz({ obecni: nowy.obecni, dopisani: nowy.dopisani }); } finally { wToku.current -= 1; }
+  };
+  const obSet = new Set(st.obecni || []);
+  const przelacz = (o) => {
+    const n = new Set(obSet); n.has(o) ? n.delete(o) : n.add(o);
+    zapisz({ ...st, obecni: [...n] });
+  };
+  const dodaj = () => {
+    const o = (nowa || "").trim();
+    if (!o) return;
+    setNowa(null);
+    if (lista.includes(o) || st.dopisani.includes(o)) { if (!obSet.has(o)) przelacz(o); return; }
+    zapisz({ obecni: [...obSet, o], dopisani: [...st.dopisani, o] });
+  };
+  const usun = (o) => zapisz({ obecni: [...obSet].filter((x) => x !== o), dopisani: st.dopisani.filter((x) => x !== o) });
+  const wszyscy = [...lista, ...st.dopisani];
+  const ileOb = wszyscy.filter((o) => obSet.has(o)).length;
+  const male = { ...miniBtn, fontSize: duzy ? 12 : 11, padding: "3px 8px" };
+  const wiersz = (o, dop) => (
+    <div key={(dop ? "d:" : "u:") + o} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <label style={{ display: "flex", alignItems: "center", gap: duzy ? 10 : 8, cursor: "pointer", fontSize: fs, lineHeight: 1.35, color: obSet.has(o) ? C.czarny : C.szary }}>
+        <input type="checkbox" checked={obSet.has(o)} onChange={() => przelacz(o)} style={{ width: duzy ? 20 : 16, height: duzy ? 20 : 16, accentColor: C.zielony, cursor: "pointer", flexShrink: 0 }} />
+        <span>{o}{dop && <span style={{ fontFamily: C.mono, fontSize: duzy ? 11 : 10, color: C.szary }}> · dopisany</span>}</span>
+      </label>
+      {dop && <button style={{ ...male, color: C.czerwony, padding: "1px 6px" }} title="Usuń z listy" aria-label={`Usuń ${o}`} onClick={() => usun(o)}>✕</button>}
+    </div>
+  );
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+        <span style={{ fontFamily: C.mono, fontSize: duzy ? 12 : 11, color: C.szary }}>
+          {st.obecni == null ? "Obecność niesprawdzona" : `Obecni: ${ileOb} z ${wszyscy.length}`}
+        </span>
+        {ileOb < wszyscy.length && <button style={male} onClick={() => zapisz({ ...st, obecni: wszyscy })}>Zaznacz wszystkich</button>}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: duzy ? 6 : 4 }}>
+        {lista.map((o) => wiersz(o, false))}
+        {st.dopisani.map((o) => wiersz(o, true))}
+      </div>
+      {nowa == null ? (
+        <button style={{ ...male, marginTop: 10 }} onClick={() => setNowa("")}>+ Dopisz osobę</button>
+      ) : (
+        <div style={{ display: "flex", gap: 6, marginTop: 10, alignItems: "center" }}>
+          <input value={nowa} autoFocus aria-label="Imię i nazwisko" onChange={(e) => setNowa(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") dodaj(); if (e.key === "Escape") setNowa(null); }}
+            style={{ ...inp, fontSize: duzy ? 16 : 13, padding: "6px 10px", maxWidth: 280 }} />
+          <button style={{ ...btnPrimary, padding: "7px 14px" }} disabled={!nowa.trim()} onClick={dodaj}>Dodaj</button>
+          <button style={{ ...btnGhost, padding: "6px 12px" }} onClick={() => setNowa(null)}>Anuluj</button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // „Ustalenia w trakcie narady”: dodawanie (przycisk), rozliczanie na kolejnej
 // naradzie (Wykonano → archiwum; Nie wykonano → opcjonalna przyczyna / nowe
@@ -8987,7 +9082,7 @@ function NarHistoria({ x, wiersze, uzytMap, onZamknij }) {
 }
 
 // Tryb narady: pełny ekran do wyświetlania na spotkaniu, jedna inwestycja na slajd.
-function TrybNarady({ notatka, onZamknij, onOdswiez, ust }) {
+function TrybNarady({ notatka, onZamknij, onOdswiez, ust, onObecnosc }) {
   const slajdy = React.useMemo(() => {
     const s = [{ typ: "start" }];
     notatka.segmenty.forEach((seg) => seg.pozycje.forEach((x, i) => s.push({ typ: "inw", x, seg: seg.kod, lp: i + 1, ile: seg.pozycje.length })));
@@ -9042,7 +9137,7 @@ function TrybNarady({ notatka, onZamknij, onOdswiez, ust }) {
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 34 }} className="nar-siatka">
                 <div>
                   <div style={etyk}>Uczestnicy</div>
-                  <div style={{ fontSize: 18, lineHeight: 1.5 }}>{h.uczestnicy || "—"}</div>
+                  <NarObecnosc h={h} duzy onZapisz={onObecnosc} />
                   <div style={{ ...etyk, marginTop: 22 }}>Porządek</div>
                   {notatka.segmenty.map((seg) => (
                     <div key={seg.kod} style={{ fontSize: 17, marginBottom: 4 }}><strong>{seg.kod}</strong> — {seg.pozycje.length} {odmiana(seg.pozycje.length, ["inwestycja", "inwestycje", "inwestycji"])}</div>
@@ -9195,6 +9290,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
     if (!window.confirm(`Usunąć wpis?\n\n${w.data ? fmtPL(w.data) + " – " : ""}${w.tresc}`)) return Promise.resolve(false);
     return akcja(() => usunWpisNarady(w.id), "Usunięto wpis");
   };
+  const onObecnosc = jestAdmin && otwarta ? (pola) => akcja(() => zapiszNarade(otwarta.id, pola), null) : null;
   const ust = {
     jestAdmin, mojeId: profil?.id, mojaNazwa: profil ? nazwaOsoby(profil) : "", mozeEdytowac,
     onDodaj: (x, tresc) => akcja(() => dodajUstalenieNarady({ projekt_id: x.projekt_id, tresc }), "Dodano ustalenie"),
@@ -9276,7 +9372,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   const zamkniete = narady.filter((n) => n.zamknieta);
 
   return opak(<>
-    {prezentacja && <TrybNarady notatka={notatka} onZamknij={() => setPrezentacja(false)} onOdswiez={odswiezCicho} ust={ust} />}
+    {prezentacja && <TrybNarady notatka={notatka} onZamknij={() => setPrezentacja(false)} onOdswiez={odswiezCicho} ust={ust} onObecnosc={onObecnosc} />}
     {historia && <NarHistoria x={historia.x} wiersze={historia.wiersze} uzytMap={uzytMap} onZamknij={() => setHistoria(null)} />}
 
     <NaglowekEkranu
@@ -9323,7 +9419,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 13.5, lineHeight: 1.45 }}>
-            <div><span style={{ ...lbl, display: "inline" }}>Uczestnicy: </span>{naglowek.uczestnicy || "—"}</div>
+            <div><span style={lbl}>Uczestnicy</span><NarObecnosc h={naglowek} onZapisz={onObecnosc} /></div>
             <div><span style={{ ...lbl, display: "inline" }}>Do wiadomości: </span>{(naglowek.do_wiadomosci || "—").split("\n").filter(Boolean).join(", ")}</div>
           </div>
         )}

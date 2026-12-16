@@ -199,6 +199,12 @@ zapisuje migawkę (`narady.migawka`) i pobiera PDF. PDF każdej zamkniętej nara
 i na slajdzie inwestycji, w PDF blok pod wpisami, listę na slajdzie otwarcia, zestawienie na ekranie
 notatki i sekcję „Pilne do zapłaty” w PDF. Puste = nic pilnego. Kolumna: `narada_karty.pilne_zaplata`.
 
+Lista obecności (admin, otwarta narada): przy nazwiskach z pola „Uczestnicy” są pola wyboru — na slajdzie
+otwarcia w trybie narady i w nagłówku notatki; „Zaznacz wszystkich” i „+ Dopisz osobę” (osoba dopisana
+tylko do tej narady, kolejna narada kopiuje jedynie stałe „Uczestnicy”). W PDF zamiast listy uczestników:
+„Obecni (n)” i „Nieobecni (n)”. Kolumny `narady.obecni`, `narady.dopisani`; dopóki nikt nie zaznaczył
+obecności, PDF pokazuje samą listę uczestników.
+
 „Ustalenia w trakcie narady” (pod „Pilne do zapłaty”, przycisk „+ Ustalenie”; tabela `narada_ustalenia`):
 wpis zapamiętuje autora i datę. Na kolejnej naradzie przy każdym otwartym ustaleniu są przyciski
 zielony „✓” (wykonano: wpis trafia, wyszarzony, do zwijanej listy „Wykonane”) i czerwony „✗” (nie wykonano; otwiera pole
