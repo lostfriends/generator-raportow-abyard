@@ -201,7 +201,7 @@ notatki i sekcję „Pilne do zapłaty” w PDF. Puste = nic pilnego. Kolumna: `
 
 „Ustalenia w trakcie narady” (pod „Pilne do zapłaty”, przycisk „+ Ustalenie”; tabela `narada_ustalenia`):
 wpis zapamiętuje autora i datę. Na kolejnej naradzie przy każdym otwartym ustaleniu są przyciski
-„✓ Wykonano” (wpis trafia, wyszarzony, do zwijanej listy „Wykonane”) i „✗ Nie wykonano” (otwiera pole
+zielony „✓” (wykonano: wpis trafia, wyszarzony, do zwijanej listy „Wykonane”) i czerwony „✗” (nie wykonano; otwiera pole
 na opcjonalną przyczynę i nowe ustalenia; wpis zostaje otwarty, oznaczony na czerwono). Rozlicza admin,
 a PM inwestycji tylko ustalenia, które sam wpisał (ustalenia wpisane przez admina rozlicza tylko admin). Treść poprawia i usuwa admin zawsze, autor do zamknięcia notatki
 (pilnuje tego trigger `narada_ustalenia_straznik` i RLS). Admin może przywrócić wykonane (↺).

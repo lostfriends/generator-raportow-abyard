@@ -8577,6 +8577,7 @@ function NarUstalenia({ x, duzy, ust }) {
   const rob = async (fn, po) => { setZapis(true); try { if (await fn()) po(); } finally { setZapis(false); } };
   const fs = duzy ? 16 : 13.5;
   const male = { ...miniBtn, fontSize: duzy ? 12 : 11, padding: "3px 8px" };
+  const ikona = { ...male, fontWeight: 700, fontSize: duzy ? 14 : 13, lineHeight: 1, padding: duzy ? "4px 8px" : "3px 7px" };
   const meta = (u) => `${u.autorNazwa || "—"} · ${fmtPL(narDzienPL(u.utworzono))}`;
   const ta2 = { ...ta, minHeight: 60, fontSize: 13 };
 
@@ -8620,10 +8621,10 @@ function NarUstalenia({ x, duzy, ust }) {
                 </span>
                 {edycja?.id !== u.id && nieWyk?.id !== u.id && (
                   <span style={{ display: "flex", gap: 6 }}>
-                    {mozeRozliczyc(u) && <button style={{ ...male, color: C.zielony, borderColor: "#9CC7A8" }} disabled={zapis} title="Wykonano — do archiwum"
-                      onClick={() => rob(() => ust.onRozlicz(x, u, { status: "wykonane", przyczyna: u.przyczyna || null }), () => {})}>✓ Wykonano</button>}
-                    {mozeRozliczyc(u) && <button style={{ ...male, color: C.czerwony, borderColor: "#E8A79F" }} disabled={zapis} title="Nie wykonano"
-                      onClick={() => setNieWyk({ id: u.id, przyczyna: u.przyczyna || "" })}>✗ Nie wykonano</button>}
+                    {mozeRozliczyc(u) && <button style={{ ...ikona, color: C.bialy, background: C.zielony, borderColor: C.zielony }} disabled={zapis} title="Wykonano — do archiwum" aria-label="Wykonano"
+                      onClick={() => rob(() => ust.onRozlicz(x, u, { status: "wykonane", przyczyna: u.przyczyna || null }), () => {})}>✓</button>}
+                    {mozeRozliczyc(u) && <button style={{ ...ikona, color: C.bialy, background: C.czerwony, borderColor: C.czerwony, marginRight: mozeZmienic(u) ? 10 : 0 }} disabled={zapis} title="Nie wykonano" aria-label="Nie wykonano"
+                      onClick={() => setNieWyk({ id: u.id, przyczyna: u.przyczyna || "" })}>✗</button>}
                     {mozeZmienic(u) && <button style={male} title="Popraw treść" onClick={() => setEdycja({ id: u.id, tresc: u.tresc })}>✎</button>}
                     {mozeZmienic(u) && <button style={{ ...male, color: C.czerwony }} title="Usuń" disabled={zapis} onClick={() => rob(() => ust.onUsun(x, u), () => {})}>✕</button>}
                   </span>
