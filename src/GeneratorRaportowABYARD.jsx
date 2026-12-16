@@ -9345,8 +9345,8 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   const notatka = React.useMemo(() => (dane ? narZloz(dane, naglowek, granica, dzis) : null), [dane, naglowek, granica, dzis]);
   const uzytMap = React.useMemo(() => Object.fromEntries((dane?.uzytkownicy || []).map((u) => [u.id, u])), [dane]);
   const mozeEdytowac = (x) => jestAdmin || x.pmIds.includes(profil?.id);
-  // Handlowiec B2C dodaje wpisy „Zaawansowanie / stan” w każdej inwestycji (karty nie edytuje).
-  const mozeWpisywac = (x) => mozeEdytowac(x) || jestHandlowiec(profil);
+  // Handlowiec B2C dodaje wpisy „Zaawansowanie / stan” tylko w inwestycjach B2C (karty nie edytuje).
+  const mozeWpisywac = (x) => mozeEdytowac(x) || (jestHandlowiec(profil) && x.segment === "B2C");
 
   const pasuje = (x) => {
     const q = filtr.szukaj.trim().toLowerCase();

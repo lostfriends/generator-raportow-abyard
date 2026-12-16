@@ -204,8 +204,8 @@ ustalenia, nagłówka/obecności lub wpływów u kogokolwiek przeładowuje dane 
 publikacja `supabase_realtime`). Zapasowo tryb narady odświeża się co 20 s, a ekran — po powrocie do karty.
 
 Rola **Handlowiec B2C** (`handlowiec`, `supabase/rola_handlowiec.sql`): w pasku tylko Narada i Wpływy.
-W naradzie podgląd całej notatki i dodawanie wpisów „Zaawansowanie / stan” w każdej inwestycji (własne poprawia
-i usuwa do zamknięcia narady); bez edycji kart, pilnych płatności i ustaleń. Wpływy — tylko podgląd. Raporty
+W naradzie podgląd całej notatki i dodawanie wpisów „Zaawansowanie / stan” tylko w inwestycjach B2C (własne
+poprawia i usuwa do zamknięcia narady); bez edycji kart, pilnych płatności i ustaleń. Wpływy — tylko podgląd. Raporty
 czyta tylko na potrzeby narady (bez zapisu i udostępnień). Rolę nadaje admin w panelu.
 
 Lista obecności (admin, otwarta narada): przy nazwiskach z pola „Uczestnicy” są pola wyboru — na slajdzie

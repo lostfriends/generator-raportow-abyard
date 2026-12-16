@@ -1,6 +1,6 @@
 -- ===========================================================================
 -- Rola „handlowiec” (Handlowiec B2C, Dział handlowy B2C)
---   – Narada: podgląd + wpisy „Zaawansowanie / stan” w każdej inwestycji
+--   – Narada: podgląd + wpisy „Zaawansowanie / stan” tylko w inwestycjach B2C
 --     (poprawia/usuwa własne do zamknięcia narady); bez kart, pilnych, ustaleń,
 --   – Wpływy od kontrahentów: tylko podgląd,
 --   – raporty: tylko odczyt (narada pokazuje z nich zaawansowanie i opóźnienia),
@@ -43,13 +43,21 @@ drop policy if exists handl_brak_udostepnien on public.udostepnienia;
 create policy handl_brak_udostepnien on public.udostepnienia as restrictive for all to authenticated
   using (not public.jest_handlowcem()) with check (not public.jest_handlowcem());
 
+-- Inwestycja B2C = karta narady z segmentem 'B2C'.
+create or replace function public.jest_b2c(pid uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.narada_karty where projekt_id = pid and segment = 'B2C');
+$$;
+revoke execute on function public.jest_b2c(uuid) from public, anon;
+grant execute on function public.jest_b2c(uuid) to authenticated;
+
 drop policy if exists nw_insert on public.narada_wpisy;
 create policy nw_insert on public.narada_wpisy for insert to authenticated
-  with check (public.jest_adminem() or (public.moze_naradzac() and (public.jest_pm_projektu(projekt_id) or public.jest_handlowcem())));
+  with check (public.jest_adminem() or (public.moze_naradzac() and (public.jest_pm_projektu(projekt_id) or (public.jest_handlowcem() and public.jest_b2c(projekt_id)))));
 drop policy if exists nw_update on public.narada_wpisy;
 create policy nw_update on public.narada_wpisy for update to authenticated
-  using (public.jest_adminem() or (autor = auth.uid() and (public.jest_pm_projektu(projekt_id) or public.jest_handlowcem()) and utworzono > public.narada_ostatnie_zamkniecie()))
-  with check (public.jest_adminem() or (autor = auth.uid() and (public.jest_pm_projektu(projekt_id) or public.jest_handlowcem())));
+  using (public.jest_adminem() or (autor = auth.uid() and (public.jest_pm_projektu(projekt_id) or (public.jest_handlowcem() and public.jest_b2c(projekt_id))) and utworzono > public.narada_ostatnie_zamkniecie()))
+  with check (public.jest_adminem() or (autor = auth.uid() and (public.jest_pm_projektu(projekt_id) or (public.jest_handlowcem() and public.jest_b2c(projekt_id)))));
 drop policy if exists nw_delete on public.narada_wpisy;
 create policy nw_delete on public.narada_wpisy for delete to authenticated
-  using (public.jest_adminem() or (autor = auth.uid() and (public.jest_pm_projektu(projekt_id) or public.jest_handlowcem()) and utworzono > public.narada_ostatnie_zamkniecie()));
+  using (public.jest_adminem() or (autor = auth.uid() and (public.jest_pm_projektu(projekt_id) or (public.jest_handlowcem() and public.jest_b2c(projekt_id))) and utworzono > public.narada_ostatnie_zamkniecie()));
