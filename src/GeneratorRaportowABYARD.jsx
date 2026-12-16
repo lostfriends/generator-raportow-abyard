@@ -89,6 +89,9 @@ import {
   otworzPonownieNarade,
   migawkaNarady,
   historiaNarady,
+  dodajUstalenieNarady,
+  zmienUstalenieNarady,
+  usunUstalenieNarady,
   pushObslugiwany,
   pushWymagaInstalacji,
   pushBiezacaSubskrypcja,
@@ -8262,6 +8265,8 @@ function narGranica(narady) {
 // zamknięciu narady — PDF i tryb narady pracują wyłącznie na tym obiekcie.
 function narZloz(dane, naglowek, granica, dzis) {
   const { karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty } = dane;
+  const ustaleniaMap = {};
+  for (const u of dane.ustalenia || []) (ustaleniaMap[u.projekt_id] ||= []).push(u);
   const uzytMap = Object.fromEntries(uzytkownicy.map((u) => [u.id, u]));
   const kartaMap = Object.fromEntries(karty.map((k) => [k.projekt_id, k]));
   const pmMap = {};
@@ -8310,6 +8315,11 @@ function narZloz(dane, naglowek, granica, dzis) {
         status: statusZRaportu(r).kod,
       } : null,
       wplywy: kontrakty ? narWplywy(kontraktMap[p.id] ?? null, dzis) : null,
+      ustalenia: (ustaleniaMap[p.id] || []).map((u) => ({
+        id: u.id, tresc: u.tresc, autor: u.autor, autorNazwa: nazwa(u.autor), utworzono: u.utworzono,
+        status: u.status, przyczyna: u.przyczyna || "", rozliczono: u.rozliczono, rozliczylNazwa: nazwa(u.rozliczyl),
+        nowe: narTs(u.utworzono) > gr, rozliczoneTeraz: !!u.rozliczono && narTs(u.rozliczono) > gr,
+      })),
       aktualizacja: akt, aktualizacjaKto: nazwa(aktKto),
       aktualna: narTs(akt) > gr,
       kartaZmieniona: !!(karta?.zaktualizowal && narTs(karta.zaktualizowano) > gr),
@@ -8403,6 +8413,20 @@ function narPdfInformacje(x) {
         ...x.karta.pilne_zaplata.split("\n").filter((l) => l.trim()).map((l) => ({ text: l, bold: true, color: czerwony })),
       ], fillColor: "#FBECEA", margin: [6, 4, 6, 4], border: [false, false, false, false] },
     ]] }, layout: "noBorders", margin: [0, 4, 0, 2] });
+  }
+  const ustPdf = (x.ustalenia || []).filter((u) => u.status !== "wykonane" || u.rozliczoneTeraz);
+  if (ustPdf.length) {
+    st.push({ text: "Ustalenia w trakcie narady:", bold: true, margin: [0, 4, 0, 1] });
+    for (const u of ustPdf) {
+      const wyk = u.status === "wykonane", nie = u.status === "niewykonane";
+      st.push({ text: [
+        { text: u.tresc, bold: u.nowe && !wyk, color: wyk ? szary : PDF_KOL.ink, decoration: wyk ? "lineThrough" : undefined },
+        { text: ` (${u.autorNazwa || "—"}, ${fmtPL(narDzienPL(u.utworzono))})`, fontSize: 7.5, color: szary },
+        wyk ? { text: `  WYKONANO ${fmtPL(narDzienPL(u.rozliczono))}`, font: "Mono", fontSize: 7, color: PDF_KOL.zielony } : "",
+        nie ? { text: `  NIE WYKONANO ${fmtPL(narDzienPL(u.rozliczono))}`, font: "Mono", fontSize: 7, color: czerwony } : "",
+      ], margin: [0, 0, 0, 1] });
+      if (nie && u.przyczyna) st.push({ text: [{ text: "Przyczyna / nowe ustalenia: ", bold: true }, u.przyczyna], color: czerwony, fontSize: 8, margin: [10, 0, 0, 2] });
+    }
   }
   blok("Kontraktowanie", x.karta.kontraktowanie);
   blok("Uwagi", x.karta.uwagi);
@@ -8531,6 +8555,118 @@ async function narPobierzPdf(notatka, { robocza }) {
 
 /* ---------- Komponenty ---------- */
 
+// „Ustalenia w trakcie narady”: dodawanie (przycisk), rozliczanie na kolejnej
+// naradzie (Wykonano → archiwum; Nie wykonano → opcjonalna przyczyna / nowe
+// ustalenia). `ust` = uprawnienia i akcje z WidokNarada; bez akcji — tylko odczyt.
+function NarUstalenia({ x, duzy, ust }) {
+  const [nowe, setNowe] = React.useState(null);        // tekst nowego ustalenia
+  const [edycja, setEdycja] = React.useState(null);     // { id, tresc }
+  const [nieWyk, setNieWyk] = React.useState(null);     // { id, przyczyna }
+  const [archiwum, setArchiwum] = React.useState(false);
+  const [zapis, setZapis] = React.useState(false);
+  const lista = x.ustalenia || [];
+  const aktywne = lista.filter((u) => u.status !== "wykonane");
+  const zarch = lista.filter((u) => u.status === "wykonane").sort((a, b) => narTs(b.rozliczono) - narTs(a.rozliczono));
+  const akcje = !!ust?.onRozlicz;
+  const mozeDodac = akcje && ust.mozeEdytowac(x);
+  const mozeRozliczyc = (u) => akcje && (ust.jestAdmin || ust.mozeEdytowac(x) || u.autor === ust.mojeId);
+  const mozeZmienic = (u) => akcje && (ust.jestAdmin || (u.autor === ust.mojeId && u.nowe));
+  if (!lista.length && !mozeDodac) return null;
+
+  const rob = async (fn, po) => { setZapis(true); try { if (await fn()) po(); } finally { setZapis(false); } };
+  const fs = duzy ? 16 : 13.5;
+  const male = { ...miniBtn, fontSize: duzy ? 12 : 11, padding: "3px 8px" };
+  const meta = (u) => `${u.autorNazwa || "—"} · ${fmtPL(narDzienPL(u.utworzono))}`;
+  const ta2 = { ...ta, minHeight: 60, fontSize: 13 };
+
+  return (
+    <div style={{ marginTop: duzy ? 18 : 14 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
+        <span style={{ fontFamily: C.mono, fontSize: duzy ? 11 : 10, letterSpacing: "0.1em", textTransform: "uppercase", color: C.zoltyDeep || C.zolty }}>/ Ustalenia w trakcie narady</span>
+        {mozeDodac && nowe == null && <button style={male} onClick={() => setNowe("")}>+ Ustalenie</button>}
+      </div>
+      {nowe != null && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 }}>
+          <textarea value={nowe} autoFocus onChange={(e) => setNowe(e.target.value)} style={ta2} aria-label="Treść ustalenia" />
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <button style={btnPrimary} disabled={zapis || !nowe.trim()} onClick={() => rob(() => ust.onDodaj(x, nowe.trim()), () => setNowe(null))}>Zapisz</button>
+            <button style={btnGhost} onClick={() => setNowe(null)}>Anuluj</button>
+            <span style={{ fontSize: 12, color: C.szary }}>Wpisuje: <strong>{ust.mojaNazwa || "—"}</strong></span>
+          </div>
+        </div>
+      )}
+      {aktywne.length === 0 && nowe == null && <div style={{ fontSize: 12.5, color: C.szary, fontStyle: "italic" }}>Brak otwartych ustaleń.</div>}
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {aktywne.map((u) => {
+          const nie = u.status === "niewykonane";
+          return (
+            <div key={u.id} style={{ borderLeft: `3px solid ${nie ? C.czerwony : C.grafit}`, background: nie ? "#FBECEA" : "#F4F2EE", borderRadius: 6, padding: duzy ? "10px 14px" : "8px 12px" }}>
+              {edycja?.id === u.id ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <textarea value={edycja.tresc} autoFocus onChange={(e) => setEdycja({ ...edycja, tresc: e.target.value })} style={ta2} />
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button style={btnPrimary} disabled={zapis || !edycja.tresc.trim()} onClick={() => rob(() => ust.onZmien(x, u, { tresc: edycja.tresc.trim() }), () => setEdycja(null))}>Zapisz</button>
+                    <button style={btnGhost} onClick={() => setEdycja(null)}>Anuluj</button>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ fontSize: fs, lineHeight: 1.45, whiteSpace: "pre-wrap", fontWeight: u.nowe ? 700 : 400 }}>{u.tresc}</div>
+              )}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 5 }}>
+                <span style={{ fontFamily: C.mono, fontSize: duzy ? 11.5 : 10.5, color: C.szary }}>
+                  {meta(u)}
+                  {nie && <span style={{ color: C.czerwony, fontWeight: 700 }}> · nie wykonano {fmtPL(narDzienPL(u.rozliczono))}</span>}
+                </span>
+                {edycja?.id !== u.id && nieWyk?.id !== u.id && (
+                  <span style={{ display: "flex", gap: 6 }}>
+                    {mozeRozliczyc(u) && <button style={{ ...male, color: C.zielony, borderColor: "#9CC7A8" }} disabled={zapis} title="Wykonano — do archiwum"
+                      onClick={() => rob(() => ust.onRozlicz(x, u, { status: "wykonane", przyczyna: u.przyczyna || null }), () => {})}>✓ Wykonano</button>}
+                    {mozeRozliczyc(u) && <button style={{ ...male, color: C.czerwony, borderColor: "#E8A79F" }} disabled={zapis} title="Nie wykonano"
+                      onClick={() => setNieWyk({ id: u.id, przyczyna: u.przyczyna || "" })}>✗ Nie wykonano</button>}
+                    {mozeZmienic(u) && <button style={male} title="Popraw treść" onClick={() => setEdycja({ id: u.id, tresc: u.tresc })}>✎</button>}
+                    {mozeZmienic(u) && <button style={{ ...male, color: C.czerwony }} title="Usuń" disabled={zapis} onClick={() => rob(() => ust.onUsun(x, u), () => {})}>✕</button>}
+                  </span>
+                )}
+              </div>
+              {nie && u.przyczyna && nieWyk?.id !== u.id && (
+                <div style={{ marginTop: 6, fontSize: fs - 1, whiteSpace: "pre-wrap" }}><strong>Przyczyna / nowe ustalenia:</strong> {u.przyczyna}</div>
+              )}
+              {nieWyk?.id === u.id && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+                  <span style={{ ...lbl, color: C.czerwony }}>Przyczyna / nowe ustalenia (opcjonalnie)</span>
+                  <textarea value={nieWyk.przyczyna} autoFocus onChange={(e) => setNieWyk({ ...nieWyk, przyczyna: e.target.value })} style={{ ...ta2, borderColor: C.czerwony }} />
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button style={btnPrimary} disabled={zapis} onClick={() => rob(() => ust.onRozlicz(x, u, { status: "niewykonane", przyczyna: nieWyk.przyczyna.trim() || null }), () => setNieWyk(null))}>Zapisz: nie wykonano</button>
+                    <button style={btnGhost} onClick={() => setNieWyk(null)}>Anuluj</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {zarch.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <button style={{ ...male, color: C.szary }} onClick={() => setArchiwum((a) => !a)}>{archiwum ? "Ukryj wykonane" : `Wykonane (${zarch.length})`}</button>
+          {archiwum && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+              {zarch.map((u) => (
+                <div key={u.id} style={{ opacity: 0.55, borderLeft: `3px solid ${C.linia}`, padding: "4px 10px", fontSize: fs - 1 }}>
+                  <div style={{ whiteSpace: "pre-wrap", textDecoration: "line-through" }}>{u.tresc}</div>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                    <span style={{ fontFamily: C.mono, fontSize: 10.5, color: C.szary }}>{meta(u)} · wykonano {fmtPL(narDzienPL(u.rozliczono))}{u.rozliczylNazwa ? ` (${u.rozliczylNazwa})` : ""}</span>
+                    {akcje && ust.jestAdmin && <button style={male} disabled={zapis} title="Przywróć do otwartych" onClick={() => rob(() => ust.onRozlicz(x, u, { status: "otwarte" }), () => {})}>↺</button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Czerwony pasek „Pilne do zapłaty” (karta, tryb narady).
 function NarPilne({ tekst, duzy, akcja }) {
   return (
@@ -8657,7 +8793,7 @@ function NarWpisy({ wpisy, duzy, pokazStarsze = 4, mozeZmienicWpis, onZmien, onU
   );
 }
 
-function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, onZapiszKarte, onDodajWpis, onZmienWpis, onUsunWpis, onHistoria }) {
+function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, ust, onZapiszKarte, onDodajWpis, onZmienWpis, onUsunWpis, onHistoria }) {
   const [edycja, setEdycja] = React.useState(null);
   const [nowy, setNowy] = React.useState({ data: dzisPL(), tresc: "" });
   const [zapis, setZapis] = React.useState(false);
@@ -8780,6 +8916,7 @@ function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, onZapiszKarte, onDod
           ) : mozeEdytowac && (
             <button style={{ ...miniBtn, marginTop: 10, color: C.czerwony, borderColor: "#E8A79F" }} onClick={() => setPilne("")}>+ Pilne do zapłaty</button>
           )}
+          <NarUstalenia x={x} ust={ust} />
           {x.raport && (x.raport.podsumowanie || x.raport.opoznienia) && (
             <details style={{ marginTop: 12, fontSize: 13 }}>
               <summary style={{ cursor: "pointer", color: C.szary, fontFamily: C.mono, fontSize: 10.5, letterSpacing: "0.08em", textTransform: "uppercase" }}>
@@ -8810,6 +8947,18 @@ function NarHistoria({ x, wiersze, uzytMap, onZamknij }) {
       const zmiana = h.operacja === "UPDATE" && h.stare?.tresc !== h.nowe?.tresc ? ` (było: „${h.stare?.tresc}”)` : "";
       return `${akc}: ${w.data ? fmtPL(w.data) + " – " : ""}${w.tresc || ""}${zmiana}`;
     }
+    if (h.tabela === "narada_ustalenia") {
+      const u = h.nowe || h.stare || {};
+      const st = { wykonane: "wykonano", niewykonane: "nie wykonano", otwarte: "przywrócono do otwartych" };
+      let akc = { INSERT: "Dodano ustalenie", DELETE: "Usunięto ustalenie" }[h.operacja];
+      if (h.operacja === "UPDATE") {
+        if (h.stare?.status !== h.nowe?.status) akc = `Ustalenie: ${st[h.nowe?.status] || h.nowe?.status}`;
+        else if (h.stare?.tresc !== h.nowe?.tresc) akc = `Zmieniono ustalenie (było: „${h.stare?.tresc}”)`;
+        else akc = "Zmieniono przyczynę / nowe ustalenia";
+      }
+      const prz = h.operacja === "UPDATE" && u.przyczyna && h.stare?.przyczyna !== u.przyczyna ? ` — przyczyna / nowe ustalenia: ${u.przyczyna}` : "";
+      return `${akc}: ${u.tresc || ""}${prz}`;
+    }
     if (h.operacja === "INSERT") return "Założono kartę inwestycji";
     if (h.operacja === "DELETE") return "Usunięto kartę inwestycji";
     const zm = Object.keys(etykiety).concat(["segment", "kolejnosc"])
@@ -8836,7 +8985,7 @@ function NarHistoria({ x, wiersze, uzytMap, onZamknij }) {
 }
 
 // Tryb narady: pełny ekran do wyświetlania na spotkaniu, jedna inwestycja na slajd.
-function TrybNarady({ notatka, onZamknij, onOdswiez }) {
+function TrybNarady({ notatka, onZamknij, onOdswiez, ust }) {
   const slajdy = React.useMemo(() => {
     const s = [{ typ: "start" }];
     notatka.segmenty.forEach((seg) => seg.pozycje.forEach((x, i) => s.push({ typ: "inw", x, seg: seg.kod, lp: i + 1, ile: seg.pozycje.length })));
@@ -8941,6 +9090,7 @@ function TrybNarady({ notatka, onZamknij, onOdswiez }) {
                   <div style={etyk}>Zaawansowanie / stan</div>
                   <NarWpisy key={s.x.projekt_id} wpisy={s.x.wpisy} duzy pokazStarsze={3} />
                   {s.x.karta.pilne_zaplata && <div style={{ marginTop: 16 }}><NarPilne tekst={s.x.karta.pilne_zaplata} duzy /></div>}
+                  <NarUstalenia key={"u" + s.x.projekt_id} x={s.x} duzy ust={ust} />
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 16, fontSize: 16, lineHeight: 1.45 }}>
                   {[["stan", "Stan"], ["kontrakt", "Kontrakt"], ["kontrakt_mab", "Kontrakt MAB / Abyard"], ["terminy", "Uwagi do terminów"], ["kontraktowanie", "Kontraktowanie"], ["uwagi", "Uwagi"]].map(([k, et]) => s.x.karta[k] ? (
@@ -9043,6 +9193,17 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
     if (!window.confirm(`Usunąć wpis?\n\n${w.data ? fmtPL(w.data) + " – " : ""}${w.tresc}`)) return Promise.resolve(false);
     return akcja(() => usunWpisNarady(w.id), "Usunięto wpis");
   };
+  const ust = {
+    jestAdmin, mojeId: profil?.id, mojaNazwa: profil ? nazwaOsoby(profil) : "", mozeEdytowac,
+    onDodaj: (x, tresc) => akcja(() => dodajUstalenieNarady({ projekt_id: x.projekt_id, tresc }), "Dodano ustalenie"),
+    onZmien: (x, u, pola) => akcja(() => zmienUstalenieNarady(u.id, pola), "Poprawiono ustalenie"),
+    onRozlicz: (x, u, pola) => akcja(() => zmienUstalenieNarady(u.id, pola),
+      pola.status === "wykonane" ? "Ustalenie wykonane — w archiwum" : pola.status === "niewykonane" ? "Zapisano: nie wykonano" : "Przywrócono ustalenie"),
+    onUsun: (x, u) => {
+      if (!window.confirm(`Usunąć ustalenie?\n\n${u.tresc}`)) return Promise.resolve(false);
+      return akcja(() => usunUstalenieNarady(u.id), "Usunięto ustalenie");
+    },
+  };
   async function onHistoria(x) {
     setHistoria({ x, wiersze: null });
     try { setHistoria({ x, wiersze: await historiaNarady(x.projekt_id) }); }
@@ -9113,7 +9274,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   const zamkniete = narady.filter((n) => n.zamknieta);
 
   return opak(<>
-    {prezentacja && <TrybNarady notatka={notatka} onZamknij={() => setPrezentacja(false)} onOdswiez={odswiezCicho} />}
+    {prezentacja && <TrybNarady notatka={notatka} onZamknij={() => setPrezentacja(false)} onOdswiez={odswiezCicho} ust={ust} />}
     {historia && <NarHistoria x={historia.x} wiersze={historia.wiersze} uzytMap={uzytMap} onZamknij={() => setHistoria(null)} />}
 
     <NaglowekEkranu
@@ -9217,7 +9378,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
           <h2 style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: 22, margin: "18px 0 12px" }}>{s.kod} <span style={{ color: C.zolty }}>{s.pozycje.length}</span></h2>
           {lista.map(({ x, lp }) => (
             <NarKarta key={x.projekt_id} x={x} lp={lp} mozeEdytowac={mozeEdytowac(x)} jestAdmin={jestAdmin} mojeId={profil?.id}
-              onZapiszKarte={onZapiszKarte} onDodajWpis={onDodajWpis} onZmienWpis={onZmienWpis} onUsunWpis={onUsunWpis} onHistoria={onHistoria} />
+              ust={ust} onZapiszKarte={onZapiszKarte} onDodajWpis={onDodajWpis} onZmienWpis={onZmienWpis} onUsunWpis={onUsunWpis} onHistoria={onHistoria} />
           ))}
         </div>
       );
@@ -9231,7 +9392,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
         </p>
         {nieprzydzielone.filter(pasuje).map((x) => (
           <NarKarta key={x.projekt_id} x={x} lp={null} mozeEdytowac={mozeEdytowac(x)} jestAdmin={jestAdmin} mojeId={profil?.id}
-            onZapiszKarte={onZapiszKarte} onDodajWpis={onDodajWpis} onZmienWpis={onZmienWpis} onUsunWpis={onUsunWpis} onHistoria={onHistoria} />
+            ust={ust} onZapiszKarte={onZapiszKarte} onDodajWpis={onDodajWpis} onZmienWpis={onZmienWpis} onUsunWpis={onUsunWpis} onHistoria={onHistoria} />
         ))}
       </div>
     )}

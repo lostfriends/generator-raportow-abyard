@@ -199,6 +199,14 @@ zapisuje migawkę (`narady.migawka`) i pobiera PDF. PDF każdej zamkniętej nara
 i na slajdzie inwestycji, w PDF blok pod wpisami, listę na slajdzie otwarcia, zestawienie na ekranie
 notatki i sekcję „Pilne do zapłaty” w PDF. Puste = nic pilnego. Kolumna: `narada_karty.pilne_zaplata`.
 
+„Ustalenia w trakcie narady” (pod „Pilne do zapłaty”, przycisk „+ Ustalenie”; tabela `narada_ustalenia`):
+wpis zapamiętuje autora i datę. Na kolejnej naradzie przy każdym otwartym ustaleniu są przyciski
+„✓ Wykonano” (wpis trafia, wyszarzony, do zwijanej listy „Wykonane”) i „✗ Nie wykonano” (otwiera pole
+na opcjonalną przyczynę i nowe ustalenia; wpis zostaje otwarty, oznaczony na czerwono). Rozliczać mogą
+admin, PM inwestycji i autor. Treść poprawia i usuwa admin zawsze, autor do zamknięcia notatki
+(pilnuje tego trigger `narada_ustalenia_straznik` i RLS). Admin może przywrócić wykonane (↺).
+W PDF: otwarte i niewykonane ustalenia oraz wykonane od ostatniego zamknięcia (przekreślone).
+
 Wpisy są ułożone chronologicznie wg daty zdarzenia: pole „data”, a w wpisach z importu .docx (bez daty)
 pierwsza data z treści; przy równej dacie decyduje kolejność dodania.
 

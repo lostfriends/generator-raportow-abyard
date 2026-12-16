@@ -259,3 +259,81 @@ alter function public.narada_wpisy_straznik() set search_path = public;
 
 -- Pilne do zapłaty – warunkuje dalszą realizację prac (PM, karta inwestycji).
 alter table public.narada_karty add column if not exists pilne_zaplata text;
+
+-- ----------------------------------------------------------------------------
+-- 5. Ustalenia w trakcie narady (pod „Pilne do zapłaty”)
+--    Wpis: kto ustalił co, z kim i do kiedy. Na kolejnej naradzie rozliczany:
+--    „Wykonano” (archiwum) albo „Nie wykonano” (+ opcjonalnie przyczyna / nowe
+--    ustalenia; zostaje aktywne do rozliczenia na kolejnej naradzie).
+--    Treść poprawia admin zawsze, autor do zamknięcia narady. Rozlicza admin,
+--    PM inwestycji albo autor. Każda zmiana w narada_historia.
+-- ----------------------------------------------------------------------------
+create table if not exists public.narada_ustalenia (
+  id              uuid primary key default gen_random_uuid(),
+  projekt_id      uuid not null references public.projekty(id) on delete cascade,
+  tresc           text not null check (length(trim(tresc)) > 0),
+  autor           uuid,
+  status          text not null default 'otwarte' check (status in ('otwarte', 'wykonane', 'niewykonane')),
+  przyczyna       text,          -- przy „nie wykonano”: przyczyna / nowe ustalenia (opcjonalnie)
+  rozliczono      timestamptz,
+  rozliczyl       uuid,
+  utworzono       timestamptz not null default now(),
+  zaktualizowano  timestamptz not null default now(),
+  zaktualizowal   uuid
+);
+create index if not exists narada_ustalenia_projekt_idx on public.narada_ustalenia (projekt_id, utworzono);
+
+drop trigger if exists narada_ustalenia_znacznik on public.narada_ustalenia;
+create trigger narada_ustalenia_znacznik before insert or update on public.narada_ustalenia
+  for each row execute function public.narada_znacznik();
+
+create or replace function public.narada_ustalenia_straznik()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    if auth.uid() is not null then new.autor := auth.uid(); end if;
+    new.utworzono := now();
+    new.status := 'otwarte'; new.przyczyna := null; new.rozliczono := null; new.rozliczyl := null;
+    return new;
+  end if;
+  if new.projekt_id is distinct from old.projekt_id then
+    raise exception 'Nie można przenieść ustalenia do innej inwestycji' using errcode = '42501';
+  end if;
+  new.autor := old.autor;
+  new.utworzono := old.utworzono;
+  if auth.uid() is null or public.jest_adminem() then null;
+  elsif new.tresc is distinct from old.tresc
+        and not (old.autor = auth.uid() and old.utworzono > public.narada_ostatnie_zamkniecie()) then
+    raise exception 'Treść ustalenia poprawia autor do zamknięcia narady albo administrator' using errcode = '42501';
+  end if;
+  if new.status is distinct from old.status or new.przyczyna is distinct from old.przyczyna then
+    if new.status = 'otwarte' then
+      new.przyczyna := null; new.rozliczono := null; new.rozliczyl := null;
+    else
+      new.rozliczono := now(); new.rozliczyl := auth.uid();
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists narada_ustalenia_straznik on public.narada_ustalenia;
+create trigger narada_ustalenia_straznik before insert or update on public.narada_ustalenia
+  for each row execute function public.narada_ustalenia_straznik();
+
+drop trigger if exists narada_ustalenia_audyt on public.narada_ustalenia;
+create trigger narada_ustalenia_audyt after insert or update or delete on public.narada_ustalenia
+  for each row execute function public.narada_audyt();
+
+alter table public.narada_ustalenia enable row level security;
+drop policy if exists nu_select on public.narada_ustalenia;
+create policy nu_select on public.narada_ustalenia for select to authenticated using (public.moze_naradzac());
+drop policy if exists nu_insert on public.narada_ustalenia;
+create policy nu_insert on public.narada_ustalenia for insert to authenticated
+  with check (public.jest_adminem() or (public.moze_naradzac() and public.jest_pm_projektu(projekt_id)));
+drop policy if exists nu_update on public.narada_ustalenia;
+create policy nu_update on public.narada_ustalenia for update to authenticated
+  using (public.jest_adminem() or (public.moze_naradzac() and (public.jest_pm_projektu(projekt_id) or autor = auth.uid())))
+  with check (public.jest_adminem() or (public.moze_naradzac() and (public.jest_pm_projektu(projekt_id) or autor = auth.uid())));
+drop policy if exists nu_delete on public.narada_ustalenia;
+create policy nu_delete on public.narada_ustalenia for delete to authenticated
+  using (public.jest_adminem() or (autor = auth.uid() and utworzono > public.narada_ostatnie_zamkniecie()));
+revoke all on function public.narada_ustalenia_straznik() from public, anon, authenticated;

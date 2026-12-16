@@ -1076,7 +1076,7 @@ export async function ostatnieRaportyDoNarady() {
 // Wszystko, czego potrzebuje zakładka Narada — jednym wywołaniem.
 // Wpływy są dodatkiem: ich błąd nie blokuje modułu (zwraca pustą listę).
 export async function daneNarady() {
-  const [narady, karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty] = await Promise.all([
+  const [narady, karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty, ustalenia] = await Promise.all([
     supabase.from("narady")
       .select("id, rok, numer, data, uczestnicy, do_wiadomosci, zamknieta, zamknieto, utworzono, ma_migawke:migawka->>wersja")
       .order("rok", { ascending: false }).order("numer", { ascending: false })
@@ -1091,8 +1091,10 @@ export async function daneNarady() {
     terminyZRaportow(),
     ostatnieRaportyDoNarady(),
     listaWplywow().catch((e) => { console.error(e); return null; }), // null = nie wczytano
+    supabase.from("narada_ustalenia").select("*").order("utworzono", { ascending: true })
+      .then(({ data, error }) => { if (error) throw error; return data || []; }),
   ]);
-  return { narady, karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty };
+  return { narady, karty, wpisy, projekty, przypisania, uzytkownicy, terminy, raporty, kontrakty, ustalenia };
 }
 
 const POLA_KARTY = ["segment", "kolejnosc", "opis", "inwestor", "kontrakt", "kontrakt_mab", "opiekun", "stan", "terminy", "pilne_zaplata", "kontraktowanie", "uwagi"];
@@ -1109,6 +1111,22 @@ export async function zapiszKarteNarady(projektId, pola, { admin = false } = {})
   }
   const { error } = await supabase.from("narada_karty").upsert(wiersz, { onConflict: "projekt_id" });
   if (error) throw error;
+}
+
+// Ustalenia w trakcie narady. Pusta odpowiedź z `.select()` = RLS odrzuciło zmianę.
+export async function dodajUstalenieNarady({ projekt_id, tresc }) {
+  const { error } = await supabase.from("narada_ustalenia").insert({ projekt_id, tresc });
+  if (error) throw error;
+}
+export async function zmienUstalenieNarady(id, pola) {
+  const { data, error } = await supabase.from("narada_ustalenia").update(pola).eq("id", id).select("id");
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error("Brak uprawnień do zmiany tego ustalenia");
+}
+export async function usunUstalenieNarady(id) {
+  const { data, error } = await supabase.from("narada_ustalenia").delete().eq("id", id).select("id");
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error("Brak uprawnień: ustalenie z zamkniętej narady usuwa administrator");
 }
 
 export async function dodajWpisNarady({ projekt_id, data, tresc }) {
