@@ -133,10 +133,12 @@ export async function mojProfil() {
 //   ksiegowosc — WYŁĄCZNIE moduł „Wpływy od kontrahentów” (bez raportów i archiwum),
 //   oczekuje   — nowe konto: ekran „Oczekiwanie na nadanie uprawnień”, dopóki
 //                admin nie nada roli (baza i tak nie wyda takiemu kontu danych).
-export const ROLE = { pm: "PM", ksiegowosc: "Księgowość", admin: "Admin", oczekuje: "Oczekuje" };
-export const czekaNaRole = (p) => !p || !["admin", "pm", "ksiegowosc"].includes(p.rola);
+export const ROLE = { pm: "PM", ksiegowosc: "Księgowość", handlowiec: "Handlowiec B2C", admin: "Admin", oczekuje: "Oczekuje" };
+export const czekaNaRole = (p) => !p || !["admin", "pm", "ksiegowosc", "handlowiec"].includes(p.rola);
 export const jestAdmin = (p) => p?.rola === "admin";
 export const jestKsiegowosc = (p) => p?.rola === "ksiegowosc";
+// Handlowiec B2C: tylko Narada (podgląd + wpisy „Zaawansowanie / stan”) i Wpływy (podgląd).
+export const jestHandlowiec = (p) => p?.rola === "handlowiec";
 export const mozeKsiegowac = (p) => jestAdmin(p) || jestKsiegowosc(p);
 
 /* ===========================================================================

@@ -66,6 +66,7 @@ import {
   ROLE,
   czekaNaRole,
   jestKsiegowosc,
+  jestHandlowiec,
   mozeKsiegowac,
   listaWplywow,
   projektyDoWplywow,
@@ -1271,7 +1272,7 @@ function EkranOczekiwania({ email, onSprawdz }) {
 
 // Kontekst nawigacji: zakładka „Wpływy od kontrahentów” i tryb Księgowości
 // bez przeciągania nowych propsów przez każdy widok, który renderuje pasek.
-const NawCtx = React.createContext({ onWplywy: null, onNarada: null, ksiegowosc: false });
+const NawCtx = React.createContext({ onWplywy: null, onNarada: null, ksiegowosc: false, handlowiec: false });
 
 // 🔔 Powiadomienia push o wpłatach (per urządzenie). PM: wpłaty na jego kontraktach,
 // admin: wszystkie. Wysyłka: Edge Function `powiadomienia-push`.
@@ -1325,7 +1326,9 @@ function PrzyciskPowiadomien() {
 }
 
 function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashflow, onKoordynacja, onAdmin, onWyloguj }) {
-  const { onWplywy, onNarada, ksiegowosc } = React.useContext(NawCtx);
+  const { onWplywy, onNarada, ksiegowosc: ksieg, handlowiec } = React.useContext(NawCtx);
+  // Handlowiec widzi tylko Wpływy i Naradę — w pasku jak Księgowość (bez raportów i panelu).
+  const ksiegowosc = ksieg || handlowiec;
   // Telefon: zakładki chowają się pod przyciskiem „☰ Menu” (CSS: .nav-mob-btn / .nav-lista).
   const [menu, setMenu] = React.useState(false);
   const etykiety = { form: "Generator", archiwum: "Archiwum raportów", cashflow: "Harmonogram finansowy", wplywy: "Wpływy od kontrahentów", narada: "Narada", "koordynacja-pm": "Kto co prowadzi", admin: "Panel admina" };
@@ -1358,13 +1361,13 @@ function PasekNawigacji({ aktywny, jestAdmin, email, onForm, onArchiwum, onCashf
           {!ksiegowosc && zakl("archiwum", "Archiwum raportów", onArchiwum)}
           {!ksiegowosc && onCashflow && zakl("cashflow", "Harmonogram finansowy", onCashflow)}
           {onWplywy && zakl("wplywy", "Wpływy od kontrahentów", onWplywy)}
-          {!ksiegowosc && onNarada && zakl("narada", "Narada", onNarada)}
-          {onKoordynacja && zakl("koordynacja-pm", "Kto co prowadzi", onKoordynacja)}
+          {(!ksiegowosc || handlowiec) && onNarada && zakl("narada", "Narada", onNarada)}
+          {!handlowiec && onKoordynacja && zakl("koordynacja-pm", "Kto co prowadzi", onKoordynacja)}
           {!ksiegowosc && jestAdmin && zakl("admin", "Panel admina", onAdmin)}
           <span className="nav-email" style={{ color: "#8A867E", fontFamily: C.mono, fontSize: 11, display: "flex", alignItems: "center", gap: 8, marginLeft: 4 }}>
             {email}
             {jestAdmin && <span style={{ background: C.zolty, color: "#161512", fontWeight: 700, fontSize: 9, letterSpacing: "0.06em", padding: "2px 6px", borderRadius: 3 }}>ADMIN</span>}
-            {ksiegowosc && <span style={{ background: C.zolty, color: "#161512", fontWeight: 700, fontSize: 9, letterSpacing: "0.06em", padding: "2px 6px", borderRadius: 3 }}>KSIĘGOWOŚĆ</span>}
+            {ksiegowosc && <span style={{ background: C.zolty, color: "#161512", fontWeight: 700, fontSize: 9, letterSpacing: "0.06em", padding: "2px 6px", borderRadius: 3 }}>{handlowiec ? "HANDLOWIEC B2C" : "KSIĘGOWOŚĆ"}</span>}
           </span>
           {!ksiegowosc && <PrzyciskPowiadomien />}
           <button onClick={onWyloguj}
@@ -1952,6 +1955,7 @@ export default function GeneratorRaportowABYARD() {
         setProfil(p);
         if (czekaNaRole(p)) return;                            // konto bez roli: nic nie wczytujemy
         if (jestKsiegowosc(p)) { setWidok("wplywy"); return; } // Księgowość: wpływy (+ „Kto co prowadzi”)
+        if (jestHandlowiec(p)) { setWidok("narada"); return; } // Handlowiec B2C: narada (+ wpływy)
         const przyp = await listaPrzypisan();
         const moje = przyp.filter((x) => x.uzytkownik === p.id);
         setMojePrzypisania(moje);
@@ -2724,7 +2728,8 @@ export default function GeneratorRaportowABYARD() {
   }
 
   const ksiegowosc = jestKsiegowosc(profil);
-  const nawigacja = { onWplywy: () => setWidok("wplywy"), onNarada: () => setWidok("narada"), ksiegowosc };
+  const handlowiec = jestHandlowiec(profil);
+  const nawigacja = { onWplywy: () => setWidok("wplywy"), onNarada: () => setWidok("narada"), ksiegowosc, handlowiec };
   const opakuj = (el) => <NawCtx.Provider value={nawigacja}>{el}</NawCtx.Provider>;
   const wylogujIStart = async () => { await wyloguj(); setWidok("form"); };
 
@@ -2752,7 +2757,7 @@ export default function GeneratorRaportowABYARD() {
   // ==========================================================================
   //  NARADA — notatka z cotygodniowej narady (Admin i PM)
   // ==========================================================================
-  if (widok === "narada") {
+  if (widok === "narada" || handlowiec) { // handlowiec: każdy inny widok → Narada
     return opakuj(
       <WidokNarada
         profil={profil}
@@ -3571,6 +3576,7 @@ function PanelAdmina({ pokazToast, email, onForm, onArchiwum, onCashflow, onKoor
 
   async function przelaczRole(u, nowa) {
     if (!nowa || nowa === u.rola) return;
+    if (nowa === "handlowiec" && !window.confirm(`${nazwaOsoby(u)}: rola Handlowiec B2C — dostęp WYŁĄCZNIE do Narady (podgląd + wpisy „Zaawansowanie / stan”) i Wpływów (podgląd). Zmienić?`)) return;
     if (nowa === "ksiegowosc" && !window.confirm(`${nazwaOsoby(u)}: rola Księgowość — dostęp WYŁĄCZNIE do modułu „Wpływy od kontrahentów” (bez raportów i archiwum). Zmienić?`)) return;
     try {
       await ustawRole(u.id, nowa);
@@ -3830,7 +3836,7 @@ function KompaktowaListaInwestycji({ projekty, przypisania, zakresMap, uzytMap, 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 15, color: C.czarny }}>{nazwaOsoby(g.u)}</div>
-                <div style={{ fontFamily: C.mono, fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", color: C.szary2, marginTop: 2 }}>{g.u.rola === "admin" ? "Administrator" : g.u.rola === "ksiegowosc" ? "Księgowość" : "Kierownik"}</div>
+                <div style={{ fontFamily: C.mono, fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", color: C.szary2, marginTop: 2 }}>{g.u.rola === "admin" ? "Administrator" : g.u.rola === "ksiegowosc" ? "Księgowość" : g.u.rola === "handlowiec" ? "Handlowiec B2C" : "Kierownik"}</div>
               </div>
               <span style={{ fontFamily: C.mono, fontSize: 10.5, fontWeight: 700, color: C.czarny, background: C.jasny, padding: "4px 9px", borderRadius: 999, whiteSpace: "nowrap" }}>Σ {okr(suma)} pkt</span>
             </div>
@@ -7881,9 +7887,12 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
     </th>
   );
   const fmtK = (v) => (v ? wplZl(v / 1000, 0) : "");
+  const handlowiecW = jestHandlowiec(profil);
   const zakresRoli = jestAdmin
     ? "Jako administrator możesz edytować wszystko."
-    : ksiegowo
+    : handlowiecW
+      ? "Podgląd wpływów i prognoz (bez edycji). Transze prowadzą PM i Księgowość."
+      : ksiegowo
       ? "Ty uzupełniasz: numer FV, datę wystawienia, datę płatności i kwotę wg faktury oraz „Zapłacono”. Transze bez numeru FV to prognozy PM — poprawiasz je tylko w razie potrzeby."
       : "Ty uzupełniasz: prognozę wpływu — datę płatności i kwotę netto transz bez faktury na swoich kontraktach. Gdy Księgowość wpisze numer FV, transzę prowadzi już ona (🔒).";
 
@@ -7906,7 +7915,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
         />
 
         <div style={{ ...card, padding: "12px 16px", fontSize: 13, lineHeight: 1.55, borderLeft: `6px solid ${ksiegowo && !jestAdmin ? WPL_KTO.ks.kolor : WPL_KTO.pm.kolor}` }}>
-          <strong>{jestAdmin ? "Administrator" : ksiegowo ? "Księgowość" : "PM"}:</strong> {zakresRoli}
+          <strong>{jestAdmin ? "Administrator" : ksiegowo ? "Księgowość" : handlowiecW ? "Handlowiec B2C" : "PM"}:</strong> {zakresRoli}
         </div>
 
         {edytowanyKontrakt && (
@@ -7934,7 +7943,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
             <input style={{ ...inp, width: 220, padding: "7px 10px", fontSize: 13 }} placeholder="Szukaj: kontrakt, klient, nr FV…" value={filtr.szukaj} onChange={(e) => setFiltr((f) => ({ ...f, szukaj: e.target.value }))} />
             <select style={sel} value={filtr.pm} onChange={(e) => setFiltr((f) => ({ ...f, pm: e.target.value }))}><option value="">Każdy PM</option>{pmowieWszyscy.map((i) => <option key={i} value={i}>{nazwaOsoby(osobyMap[i])}</option>)}</select>
             <select style={sel} value={filtr.strona} onChange={(e) => setFiltr((f) => ({ ...f, strona: e.target.value }))}><option value="">Abyard / Mabudo / Urba</option>{WPL_STRONY.map((s) => <option key={s}>{s}</option>)}</select>
-            {!ksiegowo && <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.moje} onChange={(e) => setFiltr((f) => ({ ...f, moje: e.target.checked }))} />Tylko moje</label>}
+            {!ksiegowo && !handlowiecW && <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.moje} onChange={(e) => setFiltr((f) => ({ ...f, moje: e.target.checked }))} />Tylko moje</label>}
             <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.alerty} onChange={(e) => setFiltr((f) => ({ ...f, alerty: e.target.checked }))} />Tylko z alertami</label>
             <label style={{ fontSize: 13, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={filtr.rozliczone} onChange={(e) => setFiltr((f) => ({ ...f, rozliczone: e.target.checked }))} />Pokaż rozliczone</label>
           </div>
@@ -8951,7 +8960,7 @@ function NarWpisy({ wpisy, duzy, pokazStarsze = 4, mozeZmienicWpis, onZmien, onU
   );
 }
 
-function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, ust, onZapiszKarte, onDodajWpis, onZmienWpis, onUsunWpis, onHistoria }) {
+function NarKarta({ x, lp, mozeEdytowac, mozeWpisywac = mozeEdytowac, jestAdmin, mojeId, ust, onZapiszKarte, onDodajWpis, onZmienWpis, onUsunWpis, onHistoria }) {
   const [edycja, setEdycja] = React.useState(null);
   const [nowy, setNowy] = React.useState({ data: dzisPL(), tresc: "" });
   const [zapis, setZapis] = React.useState(false);
@@ -9046,7 +9055,7 @@ function NarKarta({ x, lp, mozeEdytowac, jestAdmin, mojeId, ust, onZapiszKarte, 
           <TytulSekcji>Zaawansowanie / stan</TytulSekcji>
           <NarWpisy wpisy={x.wpisy} mozeZmienicWpis={mozeZmienicWpis}
             onZmien={(w, pola) => onZmienWpis(x, w, pola)} onUsun={(w) => onUsunWpis(x, w)} />
-          {mozeEdytowac && (
+          {mozeWpisywac && (
             <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start", paddingTop: 10, borderTop: `1px dashed ${C.linia}` }}>
               <input type="date" value={nowy.data} onChange={(e) => setNowy({ ...nowy, data: e.target.value })} style={{ ...inp, width: 150, fontSize: 13 }} aria-label="Data wpisu" />
               <textarea value={nowy.tresc} placeholder="Nowy wpis: co się wydarzyło / co planujemy (np. „zamontowano ściany parteru”)"
@@ -9336,6 +9345,8 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
   const notatka = React.useMemo(() => (dane ? narZloz(dane, naglowek, granica, dzis) : null), [dane, naglowek, granica, dzis]);
   const uzytMap = React.useMemo(() => Object.fromEntries((dane?.uzytkownicy || []).map((u) => [u.id, u])), [dane]);
   const mozeEdytowac = (x) => jestAdmin || x.pmIds.includes(profil?.id);
+  // Handlowiec B2C dodaje wpisy „Zaawansowanie / stan” w każdej inwestycji (karty nie edytuje).
+  const mozeWpisywac = (x) => mozeEdytowac(x) || jestHandlowiec(profil);
 
   const pasuje = (x) => {
     const q = filtr.szukaj.trim().toLowerCase();
@@ -9547,7 +9558,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
         <div key={s.kod} style={{ marginBottom: 10 }}>
           <h2 style={{ fontFamily: "'Roboto', system-ui, sans-serif", fontWeight: 900, fontSize: 22, margin: "18px 0 12px" }}>{s.kod} <span style={{ color: C.zolty }}>{s.pozycje.length}</span></h2>
           {lista.map(({ x, lp }) => (
-            <NarKarta key={x.projekt_id} x={x} lp={lp} mozeEdytowac={mozeEdytowac(x)} jestAdmin={jestAdmin} mojeId={profil?.id}
+            <NarKarta key={x.projekt_id} x={x} lp={lp} mozeEdytowac={mozeEdytowac(x)} mozeWpisywac={mozeWpisywac(x)} jestAdmin={jestAdmin} mojeId={profil?.id}
               ust={ust} onZapiszKarte={onZapiszKarte} onDodajWpis={onDodajWpis} onZmienWpis={onZmienWpis} onUsunWpis={onUsunWpis} onHistoria={onHistoria} />
           ))}
         </div>
@@ -9561,7 +9572,7 @@ function WidokNarada({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
           Widoczne tylko dla administratora. Aktywne inwestycje bez segmentu albo pomijane — nie trafiają do notatki. Przydziel B2C / B2B w „Edytuj” na karcie.
         </p>
         {nieprzydzielone.filter(pasuje).map((x) => (
-          <NarKarta key={x.projekt_id} x={x} lp={null} mozeEdytowac={mozeEdytowac(x)} jestAdmin={jestAdmin} mojeId={profil?.id}
+          <NarKarta key={x.projekt_id} x={x} lp={null} mozeEdytowac={mozeEdytowac(x)} mozeWpisywac={mozeWpisywac(x)} jestAdmin={jestAdmin} mojeId={profil?.id}
             ust={ust} onZapiszKarte={onZapiszKarte} onDodajWpis={onDodajWpis} onZmienWpis={onZmienWpis} onUsunWpis={onUsunWpis} onHistoria={onHistoria} />
         ))}
       </div>
