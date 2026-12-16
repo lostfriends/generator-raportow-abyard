@@ -307,6 +307,11 @@ begin
     raise exception 'Treść ustalenia poprawia autor do zamknięcia narady albo administrator' using errcode = '42501';
   end if;
   if new.status is distinct from old.status or new.przyczyna is distinct from old.przyczyna then
+    -- Rozlicza admin; PM inwestycji tylko własne ustalenia (ustalenia admina — tylko admin).
+    if auth.uid() is not null and not public.jest_adminem()
+       and not (old.autor = auth.uid() and public.jest_pm_projektu(old.projekt_id)) then
+      raise exception 'Ustalenie rozlicza administrator albo PM inwestycji, który je wpisał' using errcode = '42501';
+    end if;
     if new.status = 'otwarte' then
       new.przyczyna := null; new.rozliczono := null; new.rozliczyl := null;
     else

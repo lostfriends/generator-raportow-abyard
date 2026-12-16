@@ -8569,7 +8569,8 @@ function NarUstalenia({ x, duzy, ust }) {
   const zarch = lista.filter((u) => u.status === "wykonane").sort((a, b) => narTs(b.rozliczono) - narTs(a.rozliczono));
   const akcje = !!ust?.onRozlicz;
   const mozeDodac = akcje && ust.mozeEdytowac(x);
-  const mozeRozliczyc = (u) => akcje && (ust.jestAdmin || ust.mozeEdytowac(x) || u.autor === ust.mojeId);
+  // Rozlicza admin; PM inwestycji tylko ustalenia, które sam wpisał (wpis admina — tylko admin).
+  const mozeRozliczyc = (u) => akcje && (ust.jestAdmin || (u.autor === ust.mojeId && x.pmIds.includes(ust.mojeId)));
   const mozeZmienic = (u) => akcje && (ust.jestAdmin || (u.autor === ust.mojeId && u.nowe));
   if (!lista.length && !mozeDodac) return null;
 
