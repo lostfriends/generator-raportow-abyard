@@ -474,3 +474,10 @@ create trigger projekty_kontrakt_do_wplywow after insert on public.projekty
 -- Wypełnione 11.12.2026 nazwiskami z dawnych nazw w pliku Excel.
 -- ---------------------------------------------------------------------------
 alter table public.wplywy_kontrakty add column if not exists klient text;
+
+-- Sposób rozliczenia kontraktu (Księgowość / Admin): 'transze' — harmonogram płatności,
+-- 'zaawansowanie' — FV co miesiąc wg zaawansowania robót (PM prognozuje tylko najbliższy
+-- otwarty miesiąc, reszta wartości = „przyszłe płatności”).
+alter table public.wplywy_kontrakty add column if not exists rozliczanie text not null default 'transze';
+alter table public.wplywy_kontrakty drop constraint if exists wplywy_kontrakty_rozliczanie_chk;
+alter table public.wplywy_kontrakty add constraint wplywy_kontrakty_rozliczanie_chk check (rozliczanie in ('transze','zaawansowanie'));

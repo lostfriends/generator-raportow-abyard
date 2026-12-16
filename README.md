@@ -220,6 +220,10 @@ pierwsza data z treści; przy równej dacie decyduje kolejność dodania.
 **uzupełnione**, gdy jest prognoza najbliższej wpłaty (niezapłacona transza z datą od dziś) i żadna
 prognoza PM (transza bez FV) nie ma daty w przeszłości. Dalsze transze mogą być bez daty i nie muszą
 pokrywać całej wartości kontraktu (odległych terminów nie da się przewidzieć co do dnia).
+Kontrakt rozliczany **wg zaawansowania robót** (pole „Sposób rozliczenia” w kontrakcie, ustawia Księgowość
+lub Admin): wymagana jest prognoza (kwota + data płatności) na najbliższy otwarty miesiąc, czyli pierwszy
+od bieżącego, w którym nie ma jeszcze FV ani wpłaty. Reszta wartości to „przyszłe płatności” (szary pasek,
+bez alarmu i bez alertu „transze < 100%” w module Wpływy).
 FV po terminie (zaległość klienta) pokazywane jest osobno. PM widzi w banerze swoje kontrakty do uzupełnienia.
 
 Uprawnienia (pilnuje baza, RLS + triggery): PM edytuje karty i dodaje wpisy tylko w inwestycjach,

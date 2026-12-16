@@ -7213,6 +7213,46 @@ function wplTydzienISO(iso) {
 function wplEtykietaTygodnia(pon) { return `W${String(wplTydzienISO(pon).tydz).padStart(2, "0")}`; }
 function wplDni(a, b) { return Math.round((new Date(b + "T00:00:00Z") - new Date(a + "T00:00:00Z")) / 86400000); }
 
+// Sposób rozliczenia kontraktu (ustawia Księgowość / Admin):
+//   transze       — harmonogram płatności; wymagana prognoza najbliższej wpłaty,
+//   zaawansowanie — FV co miesiąc wg zaawansowania robót; wymagana prognoza na
+//                   najbliższy otwarty miesiąc, reszta wartości = „przyszłe płatności”.
+const WPL_ROZLICZANIE = { transze: "Transze (harmonogram płatności)", zaawansowanie: "Wg zaawansowania robót (FV co miesiąc)" };
+const wplZaawansowanie = (k) => k?.rozliczanie === "zaawansowanie";
+const wplMiesiacPL = (ym) => new Intl.DateTimeFormat("pl-PL", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(ym + "-15T00:00:00Z"));
+// Najbliższy otwarty miesiąc: pierwszy od bieżącego, w którym nie ma jeszcze FV ani
+// wpłaty (wg miesiąca terminu płatności).
+function wplOtwartyMiesiac(k, dzis) {
+  const zamk = new Set((k.pozycje || []).filter((p) => wplJestFv(p) && p.termin_platnosci).map((p) => p.termin_platnosci.slice(0, 7)));
+  let [r, m] = dzis.slice(0, 7).split("-").map(Number);
+  for (let i = 0; i < 60; i++) {
+    const ym = `${r}-${String(m).padStart(2, "0")}`;
+    if (!zamk.has(ym)) return ym;
+    if (++m > 12) { m = 1; r++; }
+  }
+  return null;
+}
+// Brak wymaganej prognozy → komunikat (null = jest). Wspólne dla Wpływów i narady.
+//   transze:       niezapłacona transza z datą od dziś (gdy zostały transze bez daty
+//                  albo niepokryta wartość),
+//   zaawansowanie: niezapłacona transza z kwotą i datą od dziś, najpóźniej w najbliższym
+//                  otwartym miesiącu (gdy z wartości kontraktu coś zostało poza FV).
+function wplBrakPrognozy(k, dzis) {
+  const ps = wplPodsumowanieKontraktu(k);
+  const otwarte = (k.pozycje || []).filter((p) => !wplZaplacona(p));
+  if (wplZaawansowanie(k)) {
+    const fvOtw = otwarte.filter(wplJestFv).reduce((s, p) => s + (wplBrutto(p, k) || 0), 0);
+    if (ps.wartBrutto - ps.zaplacono - fvOtw <= 1) return null;
+    const ym = wplOtwartyMiesiac(k, dzis);
+    const jest = otwarte.some((p) => (wplBrutto(p, k) || 0) > 0 && p.termin_platnosci && p.termin_platnosci >= dzis && (!ym || p.termin_platnosci.slice(0, 7) <= ym));
+    return jest ? null : { krotko: `brak prognozy na ${ym ? wplMiesiacPL(ym) : "najbliższy miesiąc"}`, ym };
+  }
+  const maPrzyszla = otwarte.some((p) => p.termin_platnosci && p.termin_platnosci >= dzis);
+  const bezDaty = otwarte.some((p) => !p.termin_platnosci);
+  if (maPrzyszla || !(bezDaty || ps.bezTranszy > 1)) return null;
+  return { krotko: "brak prognozy najbliższego wpływu (transza z datą)", bezDaty };
+}
+
 // Podsumowanie kontraktu (kwoty brutto, procenty od wartości brutto).
 function wplPodsumowanieKontraktu(k) {
   const vat = wplNum(k.stawka_vat) ?? 8;
@@ -7258,10 +7298,14 @@ function wplAlertyKontraktu(k, dzis, projMap) {
   }
   const ps = wplPodsumowanieKontraktu(k);
   const niepokryte = ps.wartBrutto > 0 ? ps.wartBrutto - zaplacono - otwarte : 0;
-  // Wymagana jest tylko prognoza najbliższej wpłaty; dalsze transze mogą być bez daty.
-  if (!maPrzyszla && (bezDaty > 0 || niepokryte > 1)) w.brakPrognozy = `Brak prognozy najbliższego wpływu — PM: ${bezDaty > 0 ? "wpisz datę najbliższej transzy" : "dodaj transzę z datą"}`;
+  // Wymagana jest tylko prognoza najbliższej wpłaty (przy rozliczeniu wg zaawansowania —
+  // na najbliższy otwarty miesiąc); dalsze transze mogą być bez daty.
+  const brak = wplBrakPrognozy(k, dzis);
+  if (brak) w.brakPrognozy = wplZaawansowanie(k)
+    ? `Brak prognozy na ${brak.ym ? wplMiesiacPL(brak.ym) : "najbliższy miesiąc"} (rozliczenie wg zaawansowania) — PM: dodaj transzę z kwotą i datą płatności w tym miesiącu`
+    : `Brak prognozy najbliższego wpływu — PM: ${brak.bezDaty ? "wpisz datę najbliższej transzy" : "dodaj transzę z datą"}`;
   // Transze (zapłacone + faktury + prognozy) muszą pokrywać całą wartość kontraktu.
-  if (niepokryte > 1) w.niepelne = `Transze pokrywają ${Math.floor((1 - niepokryte / ps.wartBrutto) * 100)}% wartości kontraktu — brakuje ${wplZl(niepokryte)} zł brutto. PM: rozpisz brakującą kwotę na transze (prognozy z datą).`;
+  if (niepokryte > 1 && !wplZaawansowanie(k)) w.niepelne = `Transze pokrywają ${Math.floor((1 - niepokryte / ps.wartBrutto) * 100)}% wartości kontraktu — brakuje ${wplZl(niepokryte)} zł brutto. PM: rozpisz brakującą kwotę na transze (prognozy z datą).`;
   w.liczba = w.liczbaPoTerminie + (w.brakPrognozy ? 1 : 0) + (w.niepelne ? 1 : 0);
   return w;
 }
@@ -7489,7 +7533,7 @@ function eksportWplywy(kontrakty, osobyMap, pmowieKontraktu) {
 
 /* ---------- Edycja kontraktu (Księgowość / Admin) ---------- */
 function FormularzKontraktuWplywow({ kontrakt, projekty, osoby, zajeteProjekty, onZapisz, onAnuluj, onUsun }) {
-  const [k, setK] = React.useState(() => ({ strona: "ABYARD", status: "podpisany", stawka_vat: 8, rozliczony: false, ...kontrakt }));
+  const [k, setK] = React.useState(() => ({ strona: "ABYARD", status: "podpisany", stawka_vat: 8, rozliczony: false, rozliczanie: "transze", ...kontrakt }));
   const u = (pole, v) => setK((x) => ({ ...x, [pole]: v }));
   // Kontrakt powiązany z inwestycją nosi jej nazwę z generatora (baza pilnuje tego triggerem).
   const projektK = k.projekt_id ? projekty.find((p) => p.id === k.projekt_id) : null;
@@ -7527,6 +7571,16 @@ function FormularzKontraktuWplywow({ kontrakt, projekty, osoby, zajeteProjekty, 
         </select>)}
         {pole("Data zakończenia", <input style={inp} type="date" value={k.data_zakonczenia || ""} onChange={(e) => u("data_zakonczenia", e.target.value)} />, "1 1 150px")}
         {pole("Sprzedawca", <input style={inp} value={k.sprzedawca || ""} onChange={(e) => u("sprzedawca", e.target.value)} />)}
+      </div>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 12 }}>
+        {pole("Sposób rozliczenia", <select style={inp} value={k.rozliczanie || "transze"} onChange={(e) => u("rozliczanie", e.target.value)}>
+          {Object.entries(WPL_ROZLICZANIE).map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+        </select>, "1 1 300px")}
+        <div style={{ flex: "2 1 320px", fontSize: 12, color: C.szary, alignSelf: "end", paddingBottom: 4 }}>
+          {(k.rozliczanie || "transze") === "zaawansowanie"
+            ? "PM prognozuje tylko najbliższy otwarty miesiąc (kwota i data płatności). Reszta wartości kontraktu to „przyszłe płatności” — bez wymogu rozpisania na transze."
+            : "PM prognozuje datę najbliższej wpłaty; transze powinny pokrywać całą wartość kontraktu."}
+        </div>
       </div>
       <div style={{ marginTop: 12 }}>{pole("Uwagi", <input style={inp} value={k.uwagi || ""} onChange={(e) => u("uwagi", e.target.value)} />)}</div>
       <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 14, fontSize: 13.5, cursor: "pointer" }}>
@@ -7975,6 +8029,7 @@ function WidokWplywy({ profil, jestAdmin, email, onForm, onArchiwum, onCashflow,
                       {al.liczbaPoTerminie > 0 && <Chip wariant="warn" title="Niezapłacone transze z minioną datą płatności">{al.liczbaPoTerminie} po terminie</Chip>}
                       {al.brakPrognozy && <Chip wariant="hold" title={al.brakPrognozy}>brak prognozy</Chip>}
                       {al.niepelne && <Chip wariant="hold" title={al.niepelne}>transze &lt; 100%</Chip>}
+                      {wplZaawansowanie(k) && <Chip title={WPL_ROZLICZANIE.zaawansowanie}>wg zaawansowania</Chip>}
                       {ostWplata && <Chip wariant="ok" title={`Ostatnio oznaczono wpłatę ${wplDataCzas(ostWplata.kiedy)} — ${ostWplata.kto}`}>wpłynęło {wplDataCzas(ostWplata.kiedy).slice(0, 5)}</Chip>}
                       {ps.doRozliczenia && <Chip wariant="ok" title="Zapłacono całą wartość brutto — Księgowość może oznaczyć jako rozliczony">do rozliczenia</Chip>}
                       {k.rozliczony && <Chip>rozliczony</Chip>}
@@ -8160,11 +8215,12 @@ function narWplywy(k, dzis) {
   const braki = [];
   if (!rozliczony) {
     if (progPoTermLiczba) braki.push(`${progPoTermLiczba} ${odmiana(progPoTermLiczba, ["prognoza przeterminowana", "prognozy przeterminowane", "prognoz przeterminowanych"])} (${wplZl(progPoTermKwota)} zł)`);
-    if (!maPrzyszla && (bezDaty || bezTranszy > 1)) braki.push("brak prognozy najbliższego wpływu (transza z datą)");
+    const brak = wplBrakPrognozy(k, dzis);
+    if (brak) braki.push(brak.krotko);
   }
   return {
     wartBrutto: ps.wartBrutto, zaplacono: ps.zaplacono, procZaplacono: ps.procZaplacono,
-    fvKwota, progKwota, bezTranszy,
+    fvKwota, progKwota, bezTranszy, zaawansowanie: wplZaawansowanie(k),
     fvPoTermLiczba, fvPoTermKwota, progPoTermLiczba, progPoTermKwota,
     // zgodność wstecz (migawki): łączna liczba/kwota transz po terminie
     poTermLiczba: fvPoTermLiczba + progPoTermLiczba, poTermKwota: fvPoTermKwota + progPoTermKwota,
@@ -8207,6 +8263,9 @@ const NAR_WPL_CZESCI = [
   ["progKwota", "Prognozy PM", WPL_STAN.prognoza.kolor],
   ["bezTranszy", "Bez transz", C.czerwony],
 ];
+// Przy rozliczeniu wg zaawansowania reszta wartości to „przyszłe płatności” (nie brak).
+const NAR_WPL_PRZYSZLE = ["bezTranszy", "Przyszłe płatności", "#B9B4A9"];
+const narWplCzesci = (w) => (w.zaawansowanie ? NAR_WPL_CZESCI.map((c) => (c[0] === "bezTranszy" ? NAR_WPL_PRZYSZLE : c)) : NAR_WPL_CZESCI);
 
 // Blok „Wpływy od kontrahenta” na karcie i w trybie narady.
 function NarWplywyBlok({ w, duzy }) {
@@ -8219,7 +8278,9 @@ function NarWplywyBlok({ w, duzy }) {
   if (w.rozliczony) {
     return <div><div style={et}>Wpływy od kontrahenta</div><div style={{ marginTop: 5 }}><Chip wariant="ok">kontrakt rozliczony</Chip></div></div>;
   }
-  const suma = NAR_WPL_CZESCI.reduce((s, [k]) => s + (w[k] || 0), 0) || 1;
+  const czesci = narWplCzesci(w);
+  const alarmBez = !w.zaawansowanie;
+  const suma = czesci.reduce((s, [k]) => s + (w[k] || 0), 0) || 1;
   const fvPo = w.fvPoTermLiczba ?? w.poTermLiczba;
   return (
     <div style={{ fontSize: fs }}>
@@ -8229,13 +8290,13 @@ function NarWplywyBlok({ w, duzy }) {
       </div>
       <div role="img" aria-label={`Wpłynęło ${Math.round((w.procZaplacono || 0) * 100)}% wartości kontraktu`}
         style={{ display: "flex", height: duzy ? 16 : 11, borderRadius: 4, overflow: "hidden", background: C.jasny, marginTop: 7, maxWidth: duzy ? 760 : 640 }}>
-        {NAR_WPL_CZESCI.map(([k, , kolor]) => (w[k] > 0 ? (
-          <div key={k} style={{ width: `${(w[k] / suma) * 100}%`, background: k === "bezTranszy" ? `repeating-linear-gradient(45deg, ${kolor} 0 4px, #F3C9C3 4px 8px)` : kolor, opacity: k === "progKwota" ? 0.75 : 1 }} />
+        {czesci.map(([k, , kolor]) => (w[k] > 0 ? (
+          <div key={k} style={{ width: `${(w[k] / suma) * 100}%`, background: k === "bezTranszy" && alarmBez ? `repeating-linear-gradient(45deg, ${kolor} 0 4px, #F3C9C3 4px 8px)` : kolor, opacity: k === "progKwota" ? 0.75 : 1 }} />
         ) : null))}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: duzy ? "4px 20px" : "3px 16px", marginTop: 6, fontSize: duzy ? 14 : 12 }}>
-        {NAR_WPL_CZESCI.map(([k, et2, kolor]) => (w[k] > 0 || k === "zaplacono" ? (
-          <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 6, color: k === "bezTranszy" ? C.czerwony : C.czarny, fontWeight: k === "bezTranszy" ? 700 : 400 }}>
+        {czesci.map(([k, et2, kolor]) => (w[k] > 0 || k === "zaplacono" ? (
+          <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 6, color: k === "bezTranszy" && alarmBez ? C.czerwony : C.czarny, fontWeight: k === "bezTranszy" && alarmBez ? 700 : 400 }}>
             <span style={{ width: 9, height: 9, borderRadius: 2, background: kolor, flexShrink: 0 }} />
             {et2}: <strong>{wplZl(w[k])}</strong>{k === "zaplacono" && w.procZaplacono != null ? ` (${Math.round(w.procZaplacono * 100)}%)` : ""}
           </span>

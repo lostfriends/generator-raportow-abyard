@@ -945,7 +945,7 @@ export async function poprzedniRaportDoAnalizy(projektId, numer) {
    PM zmienia tylko transze bez FV (prognozy), Księgowość/Admin — wszystko.
    =========================================================================== */
 const POLA_KONTRAKTU = ["projekt_id", "nazwa", "klient", "strona", "status", "wartosc_netto", "stawka_vat",
-  "data_zakonczenia", "sprzedawca", "pm_id", "rozliczony", "uwagi"];
+  "data_zakonczenia", "sprzedawca", "pm_id", "rozliczony", "uwagi", "rozliczanie"];
 // Model „jak w Excelu”: transza = data płatności + kwota. Bez nr FV = prognoza PM.
 const POLA_PM = ["kontrakt_id", "lp", "opis", "termin_platnosci", "netto", "stawka_vat", "brutto"];
 const POLA_KSIEGOWE = ["nr_fv", "data_wystawienia", "brutto", "status_zaplaty"];
